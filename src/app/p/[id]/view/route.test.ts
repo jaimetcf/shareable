@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { PAGE_ACCESS_COOKIE, signPageAccess } from "@/lib/access";
 import { createTestDb, insertPage, insertUser, type TestDb } from "@/test/db";
-import { NotFoundError, createCookieJar, type CookieJar } from "@/test/next-mocks";
+import { createCookieJar, type CookieJar } from "@/test/next-mocks";
 
 const state = vi.hoisted(() => ({
   testDb: null as TestDb | null,
@@ -11,9 +11,6 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/db", () => ({ getDb: () => state.testDb!.db }));
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => state.jar) }));
-vi.mock("next/navigation", async () =>
-  (await import("@/test/next-mocks")).navigationMock(),
-);
 
 import { GET } from "./route";
 
@@ -139,15 +136,36 @@ describe("GET /p/[id]/view", () => {
   });
 
   describe("unknown pages", () => {
-    it("returns not found for an id that is not a UUID", async () => {
-      await expect(get("not-a-uuid")).rejects.toThrow(NotFoundError);
+    async function expectNotFoundPage(response: Response) {
+      expect(response.status).toBe(404);
+      const body = await response.text();
+      expect(body).toContain("<h1>Page not found</h1>");
+      expect(body).toContain('<a href="/">Back home</a>');
+      expect(body).not.toContain("Private report");
+    }
+
+    it("shows the not-found page for an id that is not a UUID", async () => {
+      await expectNotFoundPage(await get("not-a-uuid"));
     });
 
-    it("returns not found for a page that does not exist", async () => {
+    it("shows the not-found page for a page that does not exist", async () => {
       state.jar = createCookieJar({
         [PAGE_ACCESS_COOKIE]: signPageAccess(pageId, KEYPASS),
       });
-      await expect(get(crypto.randomUUID())).rejects.toThrow(NotFoundError);
+      await expectNotFoundPage(await get(crypto.randomUUID()));
+    });
+
+    it("sends the not-found page as uncached HTML that cannot run scripts", async () => {
+      const response = await get(crypto.randomUUID());
+      expect(Object.fromEntries(response.headers)).toEqual({
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy":
+          "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'",
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "x-robots-tag": "noindex",
+      });
     });
   });
 });

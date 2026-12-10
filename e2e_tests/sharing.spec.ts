@@ -74,9 +74,24 @@ test.describe("the keypass screen (/p/[id])", () => {
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   });
 
-  test("answers 404 for the view of an unknown page", async ({ page }) => {
+  test("shows the not-found page, with a 404, for the view of an unknown page", async ({
+    page,
+  }) => {
     const response = await page.goto(`/p/${crypto.randomUUID()}/view`);
     expect(response!.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+
+    // The owner is signed in, so "Back home" leads to their dashboard.
+    await page.getByRole("link", { name: "Back home" }).click();
+    await expect(page.getByRole("heading", { name: "Your pages" })).toBeVisible();
+  });
+
+  test("shows the not-found page, with a 404, for the view of a malformed link", async ({
+    page,
+  }) => {
+    const response = await page.goto("/p/not-a-page-id/view");
+    expect(response!.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   });
 });
 
@@ -199,10 +214,10 @@ test.describe("owner changes", () => {
     await page.goto(hosted.shareUrl);
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 
-    // The view URL answers 404, even with the visitor's old access cookie.
-    // (Its body is empty, not the app's "Page not found" screen.)
+    // So does a bookmarked view URL, even with the visitor's old access cookie.
     const response = await page.goto(`${hosted.shareUrl}/view`);
     expect(response!.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
     await expect(page.getByText("Quarterly report")).toBeHidden();
     await context.close();
   });

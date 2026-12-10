@@ -106,7 +106,7 @@ flowchart TB
 | `/` | Page | Signed-in users | Redirects to `/sign-in` when there is no session. Otherwise lists the user's pages in the `Dashboard`. |
 | `/sign-in`, `/sign-up` | Page | Visitors who aren't signed in | Redirect to `/` when already signed in. Otherwise render `AuthScreen`. |
 | `/p/[id]` | Page | Public | Returns 404 when the ID isn't a UUID or the page doesn't exist. Redirects to `/view` when the access cookie is already valid. Otherwise shows `KeypassGate`. |
-| `/p/[id]/view` | Route Handler (`GET`) | Valid access cookie | Returns the stored HTML with strict security headers. Without a valid cookie it redirects back to `/p/[id]`. |
+| `/p/[id]/view` | Route Handler (`GET`) | Valid access cookie | Returns the stored HTML with strict security headers. Without a valid cookie it redirects back to `/p/[id]`. Returns 404 with its own "Page not found" page (`not-found-response.ts`) when the ID isn't a UUID or the page doesn't exist, because Route Handlers can't render `not-found.tsx`. |
 | `/api/auth/*` | Route Handler | Public | better-auth endpoints: sign-up, sign-in, sign-out and session. |
 
 ## 3. Data model

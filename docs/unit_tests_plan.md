@@ -2,14 +2,14 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **189 tests in 7 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **190 tests in 7 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
 | 1 | [Page access tokens](#1-page-access-tokens) | `src/lib/access.test.ts` | 38 |
 | 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 62 |
 | 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 38 |
-| 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 10 |
+| 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 11 |
 | 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 6 |
 | | | `src/components/auth-screen.test.tsx` | 10 |
 | | | `src/components/dashboard.test.tsx` | 25 |
@@ -28,7 +28,7 @@ Each test file sits next to the file it tests. For example, `src/lib/access.test
 | File | Purpose |
 |---|---|
 | `src/test/db.ts` | Creates the in-memory database (`createTestDb`), empties it between tests (`reset`), and inserts test users and pages (`insertUser`, `insertPage`). |
-| `src/test/next-mocks.ts` | Stand-ins for Next.js functions that only work during a real request: `redirect()` and `notFound()` (they throw `RedirectError` and `NotFoundError`), and `cookies()` (an in-memory cookie jar). |
+| `src/test/next-mocks.ts` | Stand-ins for Next.js functions that only work during a real request: `redirect()` (it throws `RedirectError`) and `cookies()` (an in-memory cookie jar). |
 | `src/test/setup-dom.ts` | Runs before each component test file. Adds the jest-dom matchers (such as `toBeDisabled`), unmounts components after each test, and works around a jsdom limitation so files picked with user-event reach the form data, as they do in a real browser. |
 
 ## How to run the tests
@@ -355,7 +355,7 @@ The 400 ms delay is skipped in the tests so they stay fast. The tests still chec
 
 **File:** `src/app/p/[id]/view/route.test.ts`
 **Tests:** `src/app/p/[id]/view/route.ts`, which sends the hosted HTML to a visitor who has unlocked the page.
-**Setup:** the in-memory PGlite database with one page owned by `alice`. `cookies()` and `notFound()` are replaced with test versions. The handler is called directly with a `Request`.
+**Setup:** the in-memory PGlite database with one page owned by `alice`. `cookies()` is replaced with a test version. The handler is called directly with a `Request`.
 
 ### With a valid access cookie
 
@@ -381,8 +381,9 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 
 | Test | What it checks |
 |---|---|
-| returns not found for an id that is not a UUID | A malformed ID shows the "not found" page. |
-| returns not found for a page that does not exist | An unknown ID shows the "not found" page, even with a valid cookie for another page. |
+| shows the not-found page for an id that is not a UUID | A malformed ID returns `404` with the "Page not found" page and its "Back home" link. |
+| shows the not-found page for a page that does not exist | An unknown ID returns the same `404` page, even with a valid cookie for another page. |
+| sends the not-found page as uncached HTML that cannot run scripts | The "Page not found" response has exactly the expected headers, including a `Content-Security-Policy` that blocks all scripts. |
 
 ---
 

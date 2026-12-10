@@ -6,13 +6,13 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **41 tests in 4 files**.
+They use [Playwright](https://playwright.dev/). There are **42 tests in 4 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 11 |
 | [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 13 |
-| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 16 |
+| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 17 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 
 ## Before you run them
@@ -162,7 +162,8 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | rejects a wrong keypass | A wrong keypass shows "That keypass does not match this page.", stays on the keypass screen, and sets no access cookie. |
 | shows the not-found page for an unknown page | A share link for a page that doesn't exist shows "Page not found". |
 | shows the not-found page for a malformed link | `/p/not-a-page-id` shows "Page not found". |
-| answers 404 for the view of an unknown page | `/p/<unknown id>/view` returns HTTP 404. |
+| shows the not-found page, with a 404, for the view of an unknown page | `/p/<unknown id>/view` returns HTTP 404 and shows "Page not found". "Back home" opens the dashboard. |
+| shows the not-found page, with a 404, for the view of a malformed link | `/p/not-a-page-id/view` does the same. |
 
 ### Unlocking and viewing (`/p/[id]/view`)
 
@@ -181,7 +182,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | Test | What it checks |
 |---|---|
 | changing the keypass locks out visitors who already unlocked it | After the owner changes the keypass, a visitor who had unlocked the page is sent back to the keypass screen. The old keypass no longer works and the new one does. |
-| removing the page breaks the share link | After the owner removes the page, the share link shows "Page not found", and the view URL returns 404 even with the visitor's old cookie. |
+| removing the page breaks the share link | After the owner removes the page, the share link shows "Page not found", and so does the view URL, with HTTP 404, even with the visitor's old cookie. |
 
 ---
 
@@ -202,7 +203,6 @@ If someone adds `allow-same-origin` to the sandbox policy, this test fails: the 
 
 These are current app behaviours that the tests record. None of them are failures, but you may want to change them.
 
-1. **The view URL of a missing page shows a blank page.** `/p/<id>/view` for a page that doesn't exist, or was removed, returns `404` with an empty body. That's because the Route Handler calls `notFound()`, and Route Handlers don't render `not-found.tsx`. The share link itself (`/p/<id>`) does show "Page not found". A visitor who bookmarked the `/view` URL sees a blank page.
-2. **Missing pages answer `200`, not `404`, on `/p/<id>`.** The "Page not found" screen is streamed inside a `Suspense` boundary after the response has started, so the status code can't change. The page is `noindex`, so this mostly matters for monitoring.
-3. **Rate limiting depends on a proxy.** Without a proxy setting `X-Forwarded-For`, for example `next start` exposed directly, Better Auth puts all clients in one shared bucket. Then 3 failed sign-ins per 10 seconds from anyone block sign-in for everyone. On Vercel the proxy sets the header, so this doesn't apply. If you ever self-host, configure `advanced.ipAddress` in `src/lib/auth.ts`.
-4. **`next build` can stop when an AI coding agent runs it.** If the installed Next.js version has a known security advisory, `next build` and `next dev` stop with a "SecurityFatalError" the first time a coding agent runs them. Running the same command again within 5 minutes continues with a warning. In a normal terminal you get a prompt you can skip instead. This is an upgrade reminder, not an app or test failure. It happened on Next.js 16.4.0 and stopped after the upgrade to 16.5.1, but it will return if an advisory is published for the installed version. The fix is to upgrade Next.js. `npm run test:e2e` builds as a separate step, so a stopped build is easy to see. The reminder is controlled by `experimental.agentUpgrade` in `next.config.ts`.
+1. **Missing pages answer `200`, not `404`, on `/p/<id>`.** The "Page not found" screen is streamed inside a `Suspense` boundary after the response has started, so the status code can't change. The page is `noindex`, so this mostly matters for monitoring.
+2. **Rate limiting depends on a proxy.** Without a proxy setting `X-Forwarded-For`, for example `next start` exposed directly, Better Auth puts all clients in one shared bucket. Then 3 failed sign-ins per 10 seconds from anyone block sign-in for everyone. On Vercel the proxy sets the header, so this doesn't apply. If you ever self-host, configure `advanced.ipAddress` in `src/lib/auth.ts`.
+3. **`next build` can stop when an AI coding agent runs it.** If the installed Next.js version has a known security advisory, `next build` and `next dev` stop with a "SecurityFatalError" the first time a coding agent runs them. Running the same command again within 5 minutes continues with a warning. In a normal terminal you get a prompt you can skip instead. This is an upgrade reminder, not an app or test failure. It happened on Next.js 16.4.0 and stopped after the upgrade to 16.5.1, but it will return if an advisory is published for the installed version. The fix is to upgrade Next.js. `npm run test:e2e` builds as a separate step, so a stopped build is easy to see. The reminder is controlled by `experimental.agentUpgrade` in `next.config.ts`.

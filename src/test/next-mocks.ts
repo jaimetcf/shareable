@@ -14,21 +14,10 @@ export class RedirectError extends Error {
   }
 }
 
-/** Thrown by the mocked notFound(). */
-export class NotFoundError extends Error {
-  constructor() {
-    super("NEXT_NOT_FOUND");
-    this.name = "NotFoundError";
-  }
-}
-
 export function navigationMock() {
   return {
     redirect: vi.fn((url: string) => {
       throw new RedirectError(url);
-    }),
-    notFound: vi.fn(() => {
-      throw new NotFoundError();
     }),
   };
 }
