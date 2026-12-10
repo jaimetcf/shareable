@@ -14,7 +14,7 @@ docker run -d --name shareable-pg \
   -p 5432:5432 postgres:16
 
 cp .env.example .env
-# Fill in DATABASE_URL and a long random BETTER_AUTH_SECRET
+# Fill in DATABASE_URL and a 32 random bytes BETTER_AUTH_SECRET
 
 npm run db:push
 npm run dev
@@ -32,7 +32,6 @@ npx vercel env pull .env --yes
 ```
 
 Also set `BETTER_AUTH_SECRET` (32+ random bytes) and `BETTER_AUTH_URL` (the public app URL) for Development, Preview, and Production.
-
 
 ## License
 
