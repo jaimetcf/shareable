@@ -20,6 +20,23 @@ npm run db:push
 npm run dev
 ```
 
+## Running tests
+
+Unit tests use [Vitest](https://vitest.dev/). Test files sit next to the code they test and end in `.test.ts` or `.test.tsx`, for example `src/lib/access.test.ts`. They don't need a database or a `.env` file.
+
+Run these from the project root:
+
+| Command | What it does |
+|---|---|
+| `npm run test:run` | Runs all tests once and exits |
+| `npm test` | Runs all tests, then re-runs them when you save a file (press `q` to quit) |
+| `npx vitest run src/lib/access.test.ts` | Runs only one test file, once |
+| `npx vitest src/lib/access.test.ts` | Runs only one test file, re-running it when you save a file |
+
+Add `--reporter=verbose` to any of these to list each test by name, for example `npx vitest run --reporter=verbose`.
+
+Test settings are in `vitest.config.mts`.
+
 ## Neon on Vercel
 
 Sign in with the Vercel CLI, link this project, and add the Neon integration so `DATABASE_URL` is provisioned:
