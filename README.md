@@ -20,22 +20,9 @@ npm run db:push
 npm run dev
 ```
 
-## Running tests
+## Tests
 
-Unit tests use [Vitest](https://vitest.dev/). Test files sit next to the code they test and end in `.test.ts` or `.test.tsx`, for example `src/lib/access.test.ts`. They don't need a database or a `.env` file.
-
-Run these from the project root:
-
-| Command | What it does |
-|---|---|
-| `npm run test:run` | Runs all tests once and exits |
-| `npm test` | Runs all tests, then re-runs them when you save a file (press `q` to quit) |
-| `npx vitest run src/lib/access.test.ts` | Runs only one test file, once |
-| `npx vitest src/lib/access.test.ts` | Runs only one test file, re-running it when you save a file |
-
-Add `--reporter=verbose` to any of these to list each test by name, for example `npx vitest run --reporter=verbose`.
-
-Test settings are in `vitest.config.mts`.
+The project has unit tests. See [docs/unit_tests_plan.md](docs/unit_tests_plan.md) for what each test checks and how to run the tests.
 
 ## Neon on Vercel
 

@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  plugins: [react()],
   resolve: {
     // Resolve the "@/*" alias from tsconfig.json (built into Vite 8).
     tsconfigPaths: true,
@@ -14,11 +16,28 @@ export default defineConfig({
     },
   },
   test: {
-    // src/lib and src/app need node:crypto and Buffer. Component tests can
-    // opt into jsdom with a `// @vitest-environment jsdom` comment.
-    environment: "node",
-    include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     unstubEnvs: true,
+    projects: [
+      {
+        // Server code: needs node:crypto, Buffer and PGlite.
+        extends: true,
+        test: {
+          name: "server",
+          environment: "node",
+          include: ["src/lib/**/*.test.ts", "src/app/**/*.test.ts"],
+        },
+      },
+      {
+        // Client components rendered with React Testing Library.
+        extends: true,
+        test: {
+          name: "components",
+          environment: "jsdom",
+          include: ["src/components/**/*.test.tsx"],
+          setupFiles: ["./src/test/setup-dom.ts"],
+        },
+      },
+    ],
   },
 });

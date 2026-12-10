@@ -1,0 +1,500 @@
+# Unit Tests Plan
+
+This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
+
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **189 tests in 7 files**.
+
+| # | Area | Test file | Tests |
+|---|---|---|---|
+| 1 | [Page access tokens](#1-page-access-tokens) | `src/lib/access.test.ts` | 38 |
+| 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 62 |
+| 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 38 |
+| 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 10 |
+| 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 6 |
+| | | `src/components/auth-screen.test.tsx` | 10 |
+| | | `src/components/dashboard.test.tsx` | 25 |
+
+Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
+
+## How the tests are set up
+
+- **Test runner:** [Vitest](https://vitest.dev/). Settings are in `vitest.config.mts` at the project root.
+- **Two test groups ("projects"):**
+  - `server` runs the tests in `src/lib` and `src/app` in a Node.js environment.
+  - `components` runs the tests in `src/components` in a simulated browser (jsdom), using React Testing Library.
+- **Database:** tests that need a database use PGlite, a real Postgres that runs in memory. Its tables are built from `src/db/schema.ts`, so they always match the real schema. No Docker container, `DATABASE_URL` or `.env` file is needed.
+- **Shared helpers** in `src/test/`:
+
+| File | Purpose |
+|---|---|
+| `src/test/db.ts` | Creates the in-memory database (`createTestDb`), empties it between tests (`reset`), and inserts test users and pages (`insertUser`, `insertPage`). |
+| `src/test/next-mocks.ts` | Stand-ins for Next.js functions that only work during a real request: `redirect()` and `notFound()` (they throw `RedirectError` and `NotFoundError`), and `cookies()` (an in-memory cookie jar). |
+| `src/test/setup-dom.ts` | Runs before each component test file. Adds the jest-dom matchers (such as `toBeDisabled`), unmounts components after each test, and works around a jsdom limitation so files picked with user-event reach the form data, as they do in a real browser. |
+
+## How to run the tests
+
+Run these commands from the project root.
+
+### All tests
+
+| Command | What it does |
+|---|---|
+| `npm run test:run` | Runs all tests once and exits. Use this before committing and in CI. |
+| `npm test` | Runs all tests, then re-runs the affected ones when you save a file. Press `q` to quit. |
+
+### One test group
+
+| Command | What it runs |
+|---|---|
+| `npx vitest run --project server` | Areas 1 to 4 (access tokens, validators and queries, server actions, Route Handler) |
+| `npx vitest run --project components` | Area 5 (client components) |
+
+### One test file
+
+| Area | Command |
+|---|---|
+| 1. Page access tokens | `npx vitest run src/lib/access.test.ts` |
+| 2. Page validators and database queries | `npx vitest run src/lib/pages.test.ts` |
+| 3. Server actions | `npx vitest run src/app/actions/pages.test.ts` |
+| 4. View Route Handler | `npx vitest run "src/app/p/[id]/view/route.test.ts"` |
+| 5. Keypass gate | `npx vitest run src/components/keypass-gate.test.tsx` |
+| 5. Sign-in and sign-up screen | `npx vitest run src/components/auth-screen.test.tsx` |
+| 5. Dashboard | `npx vitest run src/components/dashboard.test.tsx` |
+
+Keep the quotes around the Route Handler path: some shells treat `[id]` as a pattern.
+
+Leave out `run` (for example `npx vitest src/lib/access.test.ts`) to keep watching the file and re-run it when you save.
+
+### Useful options
+
+| Option | Example | What it does |
+|---|---|---|
+| `--reporter=verbose` | `npx vitest run --reporter=verbose` | Lists every test by name instead of only the totals. |
+| `-t "<text>"` | `npx vitest run -t "unlockPage"` | Runs only the tests whose name, or group name, contains the text. |
+
+---
+
+## 1. Page access tokens
+
+**File:** `src/lib/access.test.ts`
+**Tests:** `src/lib/access.ts`, the security core. When a visitor enters the right keypass, the app gives them a signed cookie (a token) that lets them view the page for 12 hours.
+**Setup:** no database and no mocks. Each test sets `BETTER_AUTH_SECRET` and freezes the clock at a fixed time.
+
+### Cookie name
+
+| Test | What it checks |
+|---|---|
+| has the expected cookie name | The cookie is called `shareable_pass`. |
+
+### `keypassMatches`: compares a stored keypass with one a visitor typed
+
+| Test | What it checks |
+|---|---|
+| returns true for identical keypasses | The same keypass matches. |
+| returns false for different keypasses | A different keypass doesn't match. |
+| is case-sensitive | `Secret` and `secret` don't match. |
+| does not trim whitespace | `secret` and `secret ` (with a trailing space) don't match. |
+| handles inputs of different lengths without throwing | Keypasses of different lengths are compared without an error. The underlying comparison function throws on different lengths, so this proves the hashing step that prevents it is in place. |
+| handles empty strings | Two empty strings match, and an empty string doesn't match a non-empty one. |
+
+### `signPageAccess`: creates a token
+
+| Test | What it checks |
+|---|---|
+| produces a token of the form exp.digest.signature | The token has three non-empty parts separated by dots, and the last two only use URL-safe characters. |
+| sets the expiry 12 hours from now | The first part is the current time plus exactly 12 hours. |
+| does not contain the keypass in plain text | The keypass can't be read from the cookie. |
+| is deterministic for the same inputs and time | The same page, keypass and time always give the same token. |
+| throws when BETTER_AUTH_SECRET is not set | A missing secret causes the error "BETTER_AUTH_SECRET is not set." instead of an insecure token. |
+| throws when BETTER_AUTH_SECRET is empty | An empty secret is treated as missing. |
+
+### `verifyPageAccess`: checks a token
+
+**Valid tokens**
+
+| Test | What it checks |
+|---|---|
+| accepts a freshly signed token | A token just created for a page and keypass is accepted. |
+| accepts a token just before it expires | The token still works 1 ms before the 12 hours are up. |
+| accepts a token at the exact expiry instant | The token still works at exactly 12 hours, because the code checks "expiry is earlier than now". |
+
+**Expiry**
+
+| Test | What it checks |
+|---|---|
+| rejects a token 1 ms after it expires | The token stops working 1 ms after 12 hours. |
+| rejects a token long after it expires | A week-old token is rejected. |
+
+**Missing or malformed tokens** (each is rejected)
+
+| Test | Token used |
+|---|---|
+| rejects undefined | No cookie at all |
+| rejects an empty string | `""` |
+| rejects a single part | `abc` |
+| rejects two parts | `abc.def` |
+| rejects an empty exp | `.def.ghi` |
+| rejects an empty digest | `abc..ghi` |
+| rejects an empty signature | `abc.def.` |
+| rejects only dots | `..` |
+| rejects a token with extra parts appended | A forged signature followed by a fourth part. Extra parts are ignored, so the signature must still be checked. |
+
+**Tampering**
+
+| Test | What it checks |
+|---|---|
+| rejects a token whose signature was altered | Changing one character of the signature makes the token invalid. |
+| rejects a signature of a different length without throwing | A too-short signature is rejected without an error. |
+| rejects a token whose expiry was extended | A visitor can't edit the expiry time to keep access for 30 more days. |
+| rejects an extended expiry even once the original has passed | An edited expiry doesn't help even after the real one has passed. |
+| rejects a token whose keypass digest was altered | Changing the keypass part of the token makes it invalid. |
+
+**Binding to the page and keypass**
+
+| Test | What it checks |
+|---|---|
+| rejects a token signed for a different page | A cookie for one page can't open another page. |
+| rejects a token after the page's keypass changes | Changing a page's keypass locks out everyone who unlocked it before. |
+| accepts a new token signed with the new keypass | After a keypass change, a new token for the new keypass works. |
+
+**Secret**
+
+| Test | What it checks |
+|---|---|
+| rejects a token signed with a different secret | Changing `BETTER_AUTH_SECRET` invalidates all existing tokens. |
+| throws when BETTER_AUTH_SECRET is not set | Checking a token without a secret causes an error instead of letting the visitor in. |
+| returns false for a missing token before reading the secret | With no cookie, the answer is "no access" even if the secret is missing. |
+
+---
+
+## 2. Page validators and database queries
+
+**File:** `src/lib/pages.test.ts`
+**Tests:** `src/lib/pages.ts`, which checks uploaded files and keypasses, and reads pages from the database.
+**Setup:** the validator tests need nothing. The database query tests use the in-memory PGlite database with two users, `alice` and `bob`.
+
+### `isPageId`: checks that a page ID is a valid UUID
+
+Page IDs come from the URL, so anything that isn't a UUID is turned away before it reaches the database.
+
+| Test | What it checks |
+|---|---|
+| accepts a v4 UUID | A normal random UUID is accepted. |
+| accepts an uppercase UUID | Uppercase letters are accepted. |
+| accepts a v7 UUID | Time-based v7 UUIDs are accepted. |
+| accepts one from crypto.randomUUID() | The IDs the app creates are accepted. |
+| rejects an empty string | `""` is rejected. |
+| rejects a short id | `abc123` is rejected. |
+| rejects a UUID without dashes | The 32 hex digits without dashes are rejected. |
+| rejects a UUID in braces | `{...}` is rejected. |
+| rejects a UUID with surrounding spaces | Leading or trailing spaces are rejected. |
+| rejects a UUID with a trailing newline | A trailing `\n` is rejected. |
+| rejects a non-hex character | A `g` in the UUID is rejected. |
+| rejects version 0 | The version digit must be 1 to 8. |
+| rejects version 9 | The version digit must be 1 to 8. |
+| rejects the nil UUID | `00000000-0000-0000-0000-000000000000` is rejected. |
+| rejects an invalid variant | The variant digit must be 8, 9, a or b. |
+| rejects a path traversal attempt | `../../etc/passwd` is rejected. |
+| rejects a SQL injection attempt | `' OR 1=1 --` is rejected. |
+
+### `normalizeFileName`: cleans up an uploaded file name
+
+| Test | What it checks |
+|---|---|
+| keeps a plain file name | `report.html` stays as it is. |
+| strips a POSIX path | `/home/me/site/index.html` becomes `index.html`. |
+| strips a Windows path | `C:\Users\me\index.html` becomes `index.html`. |
+| strips mixed separators | `a/b\c/page.htm` becomes `page.htm`. |
+| strips path traversal | `../../etc/passwd.html` becomes `passwd.html`. |
+| trims surrounding whitespace | Spaces around the name are removed. |
+| returns an empty string for an empty name | `""` stays `""`. |
+| returns an empty string when the name ends with a separator | `folder/` becomes `""`, which the upload then rejects. |
+| keeps a name of exactly 180 characters | 180 characters is allowed. |
+| cuts names longer than 180 characters | Longer names are cut to 180 characters. |
+| applies the length limit after stripping the path | A long path with a short file name keeps the full file name. |
+
+### `isHtmlFileName`: checks the file extension
+
+| Test | What it checks |
+|---|---|
+| accepts page.html | `.html` is accepted. |
+| accepts page.htm | `.htm` is accepted. |
+| accepts PAGE.HTML | Uppercase extensions are accepted. |
+| accepts Page.Htm | Mixed-case extensions are accepted. |
+| accepts a.b.html | Extra dots in the name are fine. |
+| rejects "" | An empty name is rejected. |
+| rejects "page" | A name with no extension is rejected. |
+| rejects "page.txt" | Other extensions are rejected. |
+| rejects "page.html.exe" | `.html` in the middle of the name doesn't count. |
+| rejects "page.xhtml.txt" | Only the real extension counts. |
+| rejects "page.htmlx" | Extensions that only start with `html` are rejected. |
+| rejects "html" | The word `html` without a dot is rejected. |
+
+### `validateHtml`: checks the uploaded HTML
+
+| Test | What it checks |
+|---|---|
+| accepts ordinary HTML | Normal HTML passes. |
+| rejects an empty string | Gives "That file is empty." |
+| rejects whitespace only | Spaces, tabs and newlines only count as empty. |
+| rejects null bytes | Gives "That file contains characters that cannot be stored." (Postgres can't store them in text). |
+| accepts exactly the maximum length | 1,500,000 characters is allowed. |
+| rejects one character over the maximum length | 1,500,001 characters gives "File is too large (max 1.5 MB)." |
+| checks for null bytes before size | A file that is both too large and has null bytes gets the null-byte message. |
+
+### `validateKeypass`: checks a keypass
+
+| Test | What it checks |
+|---|---|
+| accepts 4 characters | The minimum length is allowed. |
+| accepts 200 characters | The maximum length is allowed. |
+| rejects 3 characters | Gives "Keypass must be at least 4 characters." |
+| rejects an empty keypass | Gives the same message. |
+| rejects 201 characters | Gives "Keypass must be 200 characters or fewer." |
+| measures length after trimming | Spaces around the keypass don't count toward the length. |
+
+### Database queries
+
+**`listPages`: the pages shown on a user's dashboard**
+
+| Test | What it checks |
+|---|---|
+| returns an empty list for a user with no pages | A new user gets an empty list. |
+| returns only the user's own pages, newest first | Alice sees only her pages, newest first, never Bob's. Also checks the date label format, such as `Mar 2, 2026, 2:05 PM UTC`. |
+| does not return the HTML | The page content isn't loaded for the list. |
+
+**`getOwnedPage`: checks that a user owns a page**
+
+| Test | What it checks |
+|---|---|
+| returns the page id when the user owns it | The owner gets the page. |
+| returns null when another user owns the page | Alice gets nothing for Bob's page. |
+| returns null when the page does not exist | An unknown ID gets nothing. |
+
+**`getPageForAccess`: loads a page for a visitor**
+
+| Test | What it checks |
+|---|---|
+| returns the fields needed to unlock and serve the page | Returns the ID, file name, HTML and keypass. |
+| works for any owner, since visitors are not signed in | A visitor can load any user's page (the keypass protects it, not the owner). |
+| returns null when the page does not exist | An unknown ID gets nothing. |
+
+---
+
+## 3. Server actions
+
+**File:** `src/app/actions/pages.test.ts`
+**Tests:** `src/app/actions/pages.ts`, the server functions the forms call: upload, delete, change keypass, and unlock.
+**Setup:** the in-memory PGlite database with users `alice` and `bob`. Alice is signed in unless a test says otherwise. `getCurrentUser`, `cookies()`, `redirect()` and `revalidatePath()` are replaced with test versions.
+
+### `uploadPage`: hosts a new page
+
+| Test | What it checks |
+|---|---|
+| redirects to sign-in when not signed in, and stores nothing | A signed-out user is sent to `/sign-in` and no page is saved. |
+| stores the page for the signed-in user | The page is saved under Alice's account with a UUID, the dashboard is refreshed, and the result is `{ ok: true }`. |
+| strips any path from the file name | `C:\Users\me\report.html` is saved as `report.html`. |
+| trims the keypass before storing it | Spaces around the keypass are removed before saving. |
+| rejects a missing file name | Gives "Choose an .html file." |
+| rejects an empty file name | Gives "Choose an .html file." |
+| rejects a non-HTML file | `notes.txt` gives "Choose an .html file." |
+| rejects empty HTML | Gives "That file is empty." |
+| rejects HTML with null bytes | Gives "That file contains characters that cannot be stored." |
+| rejects HTML over 1.5 MB | Gives "File is too large (max 1.5 MB)." |
+| rejects a short keypass | Gives "Keypass must be at least 4 characters." |
+| rejects a missing keypass | Gives "Keypass must be at least 4 characters." |
+| rejects a keypass over 200 characters | Gives "Keypass must be 200 characters or fewer." |
+
+Every rejected upload also checks that nothing was saved and the dashboard wasn't refreshed.
+
+### `deletePage`: removes a page
+
+| Test | What it checks |
+|---|---|
+| redirects to sign-in when not signed in, and deletes nothing | A signed-out user is sent to `/sign-in` and the page stays. |
+| deletes the user's own page | The page is removed and the dashboard is refreshed. |
+| does not delete another user's page | Alice can't delete Bob's page. She gets "That page was not found." and the page stays. |
+| reports a page that does not exist | An unknown ID gives "That page was not found." |
+| rejects an id that is not a UUID | A malformed ID gives "That page was not found." |
+| leaves the user's other pages alone | Deleting one page doesn't touch the user's other pages. |
+
+### `updateKeypass`: changes a page's keypass
+
+| Test | What it checks |
+|---|---|
+| redirects to sign-in when not signed in, and changes nothing | A signed-out user is sent to `/sign-in` and the keypass stays. |
+| updates the keypass of the user's own page | The trimmed keypass is saved, the "updated" time moves forward, and the dashboard is refreshed. |
+| does not update another user's page | Alice can't change Bob's keypass. She gets "That page was not found." |
+| reports a page that does not exist | An unknown ID gives "That page was not found." |
+| rejects an id that is not a UUID | A malformed ID gives "That page was not found." |
+| rejects a keypass that is too short | `abc` gives "Keypass must be at least 4 characters." and the keypass stays. |
+| rejects a keypass that is only spaces | Spaces only give the same message. |
+| rejects a keypass that is too long | 201 characters gives "Keypass must be 200 characters or fewer." |
+
+### `unlockPage`: lets a visitor in with the keypass
+
+| Test | What it checks |
+|---|---|
+| does not require the visitor to be signed in | Visitors don't need an account, and their sign-in status isn't checked. |
+| sets a valid access cookie and redirects to the view | The right keypass sets a working access cookie and sends the visitor to `/p/<id>/view`. |
+| sets the cookie with the expected options | The cookie can't be read by JavaScript (`httpOnly`), uses `sameSite: "lax"`, only applies to that page's path, and lasts 12 hours. |
+| marks the cookie secure in production | In production, the cookie is only sent over HTTPS. |
+| trims the keypass the visitor typed | Spaces around the typed keypass are ignored. |
+| rejects a wrong keypass after a delay, without setting a cookie | A wrong keypass gives "That keypass does not match this page." after a 400 ms delay that slows down guessing. No cookie is set. |
+| is case-sensitive | `open sesame` doesn't open a page whose keypass is `Open Sesame`. |
+| gives the same answer for a missing page as for a wrong keypass | An unknown page gets the same message and delay as a wrong keypass, so visitors can't tell which pages exist. |
+| rejects an id that is not a UUID | A malformed ID gives "That page was not found." with no cookie. |
+| rejects a missing id | A form without a page ID gives "That page was not found." with no cookie. |
+| issues a cookie that stops working once the owner changes the keypass | A visitor's cookie stops working when the owner changes the keypass. |
+
+The 400 ms delay is skipped in the tests so they stay fast. The tests still check that the delay is requested.
+
+---
+
+## 4. View Route Handler
+
+**File:** `src/app/p/[id]/view/route.test.ts`
+**Tests:** `src/app/p/[id]/view/route.ts`, which sends the hosted HTML to a visitor who has unlocked the page.
+**Setup:** the in-memory PGlite database with one page owned by `alice`. `cookies()` and `notFound()` are replaced with test versions. The handler is called directly with a `Request`.
+
+### With a valid access cookie
+
+| Test | What it checks |
+|---|---|
+| serves the stored HTML unchanged | The response is `200` and its body is exactly the uploaded HTML. |
+| sends the expected security headers | The response has exactly these headers and no others: `Content-Type` (HTML, UTF-8), `Content-Disposition: inline`, the sandbox `Content-Security-Policy`, `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Robots-Tag: noindex`. |
+| sandboxes the page without allow-same-origin | The hosted page runs in a sandbox. It can't act as the app (read its cookies or call its APIs) or navigate the visitor's whole tab. |
+
+### Without a valid access cookie
+
+Each of these redirects the visitor (status `307`) to the keypass screen at `/p/<id>`, without sending the HTML.
+
+| Test | What it checks |
+|---|---|
+| redirects to the keypass gate when there is no cookie | A visitor who never unlocked the page is redirected. |
+| redirects when the cookie is garbage | A made-up cookie value is redirected. |
+| redirects when the cookie was issued for another page | A cookie for another page doesn't work here. |
+| redirects when the keypass has changed since the cookie was issued | A cookie from before a keypass change doesn't work. |
+| redirects when the cookie has expired | A cookie older than 12 hours doesn't work. |
+
+### Unknown pages
+
+| Test | What it checks |
+|---|---|
+| returns not found for an id that is not a UUID | A malformed ID shows the "not found" page. |
+| returns not found for a page that does not exist | An unknown ID shows the "not found" page, even with a valid cookie for another page. |
+
+---
+
+## 5. Client components
+
+**Files:** `src/components/keypass-gate.test.tsx`, `src/components/auth-screen.test.tsx`, `src/components/dashboard.test.tsx`
+**Tests:** the React components users interact with, rendered in a simulated browser (jsdom). The tests click and type like a user would, using React Testing Library and user-event.
+**Setup:** the server actions, the auth client (`@/lib/auth-client`), the Next.js router and the toast messages (`sonner`) are replaced with test versions, so these tests only check the components themselves. The server side is covered in areas 3 and 4.
+
+### Keypass gate
+
+**File:** `src/components/keypass-gate.test.tsx`
+**Tests:** `src/components/keypass-gate.tsx`, the locked-page screen where a visitor enters the keypass.
+
+| Test | What it checks |
+|---|---|
+| shows which file is locked | The dialog "This page is locked" says "Enter the keypass to open report.html." |
+| renders a password field with no error | The keypass field hides what's typed, is required, and isn't marked as invalid. No error is shown. |
+| has no close button | The dialog can't be closed without the keypass. |
+| sends the page id and keypass to unlockPage | Submitting sends the page ID and typed keypass to the `unlockPage` server action. |
+| shows the error returned by unlockPage | A wrong keypass shows the error message, and the field is marked as invalid. |
+| disables the button while checking | While the keypass is being checked, the button says "Checking…" and can't be clicked. It goes back to "Open page" afterwards. |
+
+### Sign-in and sign-up screen
+
+**File:** `src/components/auth-screen.test.tsx`
+**Tests:** `src/components/auth-screen.tsx`, used by the `/sign-in` and `/sign-up` pages.
+
+**Sign-in mode**
+
+| Test | What it checks |
+|---|---|
+| shows the sign-in form without a name field | Shows "Welcome back", has no name field, lets the browser fill in a saved password, and links to "Create an account". |
+| signs in with the trimmed email and goes home | Sends the email (without surrounding spaces) and password, then goes to the dashboard (`/`). |
+| does not trim the password | Spaces in the password are kept, because they can be part of it. |
+| shows the error message and stays on the page | A failed sign-in shows the error, such as "Invalid email or password", and doesn't leave the page. |
+| shows a fallback message when the error has none | An error with no message shows "Something went wrong. Try again." |
+| clears the previous error when submitting again | The old error disappears when the user tries again. |
+| disables the button while signing in | While signing in, the button says "Please wait…" and can't be clicked. |
+
+**Sign-up mode**
+
+| Test | What it checks |
+|---|---|
+| shows the sign-up form with a name field | Shows "Create your account", has a required name field, suggests a new password, and links to "Sign in". |
+| signs up with the trimmed name and email and goes home | Sends the name, email and password, with spaces removed from the name and email, then goes to the dashboard. |
+| shows the error message when sign-up fails | A failed sign-up, such as "User already exists", shows the error and doesn't leave the page. |
+
+### Dashboard
+
+**File:** `src/components/dashboard.test.tsx`
+**Tests:** `src/components/dashboard.tsx`, the signed-in user's home page: the upload form and the list of hosted pages.
+
+**Page layout**
+
+| Test | What it checks |
+|---|---|
+| shows the signed-in user's email | The header shows the user's email. |
+| shows an empty state when there are no pages | With no pages: "Nothing hosted yet." and "Upload an HTML file to get a share link." |
+| uses the singular for one page | One page shows "1 hosted file", not "1 hosted files". |
+| lists every page | Two pages show "2 hosted files" and both file names. |
+| signs out and goes to the sign-in page | "Sign out" signs the user out and goes to `/sign-in`. |
+
+**Upload form**
+
+| Test | What it checks |
+|---|---|
+| shows the chosen file name | The hint "Max 1.5 MB. .html or .htm" is replaced by the chosen file's name. |
+| reads the file and sends its HTML, name and keypass to uploadPage | The file's contents, name and keypass are sent to the `uploadPage` server action, without the file itself. |
+| accepts .htm files with an uppercase extension | `REPORT.HTM` is accepted. |
+| rejects a non-HTML file without calling the server | `notes.txt` shows "Only .html files can be hosted." and nothing is sent. |
+| rejects an empty file without calling the server | An empty file shows "Choose an .html file." and nothing is sent. |
+| shows the server's error | An error from the server, such as "File is too large (max 1.5 MB).", is shown. |
+| confirms, resets the form and refreshes after a successful upload | After a successful upload: one "Page hosted." message, the form is cleared, and the list refreshes. |
+| shows a pending state while uploading | While uploading, the button says "Uploading…" and can't be clicked. |
+
+**Page row: viewing**
+
+| Test | What it checks |
+|---|---|
+| shows the file name and when it was added | The row shows `report.html` and "Added Mar 2, 2026, 2:05 PM UTC". |
+| hides the keypass until shown, and can hide it again | The keypass is hidden at first. "Show keypass" reveals it and "Hide keypass" hides it again. |
+
+**Page row: copying**
+
+| Test | What it checks |
+|---|---|
+| copies the keypass | "Copy keypass" copies the keypass and shows "Keypass copied." |
+| copies the share link | "Share link" copies `<site>/p/<id>` and shows "Link copied." |
+| reports when the clipboard is unavailable | If copying fails, "Could not copy to the clipboard." is shown. |
+
+**Page row: changing the keypass**
+
+| Test | What it checks |
+|---|---|
+| enables the button only once 4 non-space characters are typed | "Set keypass" stays disabled until the new keypass has at least 4 characters, not counting spaces around it. |
+| saves the new keypass, clears the field and refreshes | The new keypass is sent to the `updateKeypass` server action. Then "Keypass updated." is shown, the field is cleared, and the page refreshes. |
+| shows the server's error and keeps what was typed | A server error is shown, and the typed keypass stays so the user can fix it. |
+
+**Page row: removing**
+
+| Test | What it checks |
+|---|---|
+| asks for confirmation before deleting | "Remove" opens "Remove this page?", which warns that the share link will stop working. Nothing is deleted yet. |
+| does nothing when cancelled | "Cancel" closes the dialog without deleting. |
+| deletes the page when confirmed | Confirming sends the page ID to the `deletePage` server action, shows "Page removed." and refreshes the list. |
+| reports a failed delete | A server error is shown and the list isn't refreshed. |
+
+---
+
+## Not covered by unit tests
+
+- **Async Server Components:** `src/app/page.tsx` and `src/app/p/[id]/page.tsx`. Vitest can't render async Server Components (see `node_modules/next/dist/docs/01-app/02-guides/testing/vitest.md`). These need end-to-end tests with Playwright.
+- **The full user journey:** sign up → upload → unlock → view, with real cookies and the browser enforcing the sandbox. This also needs Playwright.
+- **`getCurrentUser` (`src/lib/session.ts`) and `getDb()` (`src/db/index.ts`):** these are thin wrappers around better-auth and the database driver. The tests replace them rather than test them.
