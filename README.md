@@ -22,7 +22,10 @@ npm run dev
 
 ## Tests
 
-The project has unit tests. See [docs/unit_tests_plan.md](docs/unit_tests_plan.md) for what each test checks and how to run the tests.
+The project has unit tests and end-to-end tests. See these documents for what each test checks and how to run the tests:
+
+- Unit tests: [docs/unit_tests_plan.md](docs/unit_tests_plan.md)
+- End-to-end tests: [docs/e2e_tests.md](docs/e2e_tests.md)
 
 ## Neon on Vercel
 

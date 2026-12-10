@@ -495,6 +495,8 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 
 ## Not covered by unit tests
 
-- **Async Server Components:** `src/app/page.tsx` and `src/app/p/[id]/page.tsx`. Vitest can't render async Server Components (see `node_modules/next/dist/docs/01-app/02-guides/testing/vitest.md`). These need end-to-end tests with Playwright.
-- **The full user journey:** sign up → upload → unlock → view, with real cookies and the browser enforcing the sandbox. This also needs Playwright.
+The first two items are covered by the end-to-end tests instead. See [e2e_tests.md](./e2e_tests.md).
+
+- **Async Server Components:** `src/app/page.tsx` and `src/app/p/[id]/page.tsx`. Vitest can't render async Server Components (see `node_modules/next/dist/docs/01-app/02-guides/testing/vitest.md`).
+- **The full user journey:** sign up → upload → unlock → view, with real cookies and the browser enforcing the sandbox.
 - **`getCurrentUser` (`src/lib/session.ts`) and `getDb()` (`src/db/index.ts`):** these are thin wrappers around better-auth and the database driver. The tests replace them rather than test them.
