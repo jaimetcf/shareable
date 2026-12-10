@@ -7,10 +7,10 @@ Host `.html` files for signed-in users, and share each page behind a keypass.
 Postgres is expected at `DATABASE_URL`. A Neon connection string (host ending in `neon.tech`) uses the Neon serverless driver. Any other Postgres URL uses a normal Postgres connection, which is what local Docker uses.
 
 ```bash
-docker run -d --name shareable-pg \
-  -e POSTGRES_USER=postgres \
-  -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=shareable \
+docker run -d --name shareable-pg `
+  -e POSTGRES_USER=postgres `
+  -e POSTGRES_PASSWORD=postgres `
+  -e POSTGRES_DB=shareable `
   -p 5432:5432 postgres:16
 
 cp .env.example .env
