@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     default: "Shareable",
     template: "%s · Shareable",
   },
-  description: "Host HTML files and share each one with a keypass.",
+  description: "Host HTML and Markdown files and share each one with a keypass.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

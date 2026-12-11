@@ -61,7 +61,7 @@ describe("Dashboard", () => {
     renderDashboard();
     expect(screen.getByText("Nothing hosted yet.")).toBeInTheDocument();
     expect(
-      screen.getByText("Upload an HTML file to get a share link."),
+      screen.getByText("Upload an HTML or Markdown file to get a share link."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
   });
@@ -101,7 +101,7 @@ describe("Dashboard upload form", () => {
     // applyAccept: false lets the test pick a file the input's accept= filter
     // would hide, to check the component's own file-type check.
     const user = userEvent.setup({ applyAccept: false });
-    const fileInput = screen.getByLabelText<HTMLInputElement>("HTML file");
+    const fileInput = screen.getByLabelText<HTMLInputElement>("HTML or Markdown file");
     // jsdom can't see files picked through user-event, so its native
     // `required` check would block the submit. That check is the browser's
     // job; skip it here to test the component's own validation.
@@ -113,9 +113,9 @@ describe("Dashboard upload form", () => {
 
   it("shows the chosen file name", async () => {
     renderDashboard();
-    expect(screen.getByText("Max 1.5 MB. .html or .htm")).toBeInTheDocument();
+    expect(screen.getByText("Max 1.5 MB. .html, .htm or .md")).toBeInTheDocument();
 
-    await userEvent.setup().upload(screen.getByLabelText("HTML file"), htmlFile());
+    await userEvent.setup().upload(screen.getByLabelText("HTML or Markdown file"), htmlFile());
 
     expect(screen.getByText("report.html")).toBeInTheDocument();
   });
@@ -143,13 +143,32 @@ describe("Dashboard upload form", () => {
     await vi.waitFor(() => expect(uploadPage).toHaveBeenCalled());
   });
 
-  it("rejects a non-HTML file without calling the server", async () => {
+  it("sends a Markdown file's source and name to uploadPage", async () => {
+    vi.mocked(uploadPage).mockResolvedValue({ ok: true });
+    renderDashboard();
+
+    // Browsers often report no type for .md files, so only the name counts.
+    await upload(new File(["# Notes"], "notes.md", { type: "" }));
+
+    await vi.waitFor(() => expect(uploadPage).toHaveBeenCalledTimes(1));
+    const formData = vi.mocked(uploadPage).mock.calls[0][1];
+    expect(formData.get("html")).toBe("# Notes");
+    expect(formData.get("fileName")).toBe("notes.md");
+  });
+
+  it("lets the file picker offer HTML and Markdown files", () => {
+    renderDashboard();
+    const accept = screen.getByLabelText("HTML or Markdown file").getAttribute("accept")!;
+    expect(accept.split(",")).toEqual(expect.arrayContaining([".html", ".htm", ".md"]));
+  });
+
+  it("rejects a file that is not HTML or Markdown without calling the server", async () => {
     renderDashboard();
 
     await upload(new File(["hello"], "notes.txt", { type: "text/plain" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Only .html files can be hosted.",
+      "Only .html and .md files can be hosted.",
     );
     expect(uploadPage).not.toHaveBeenCalled();
   });
@@ -160,7 +179,7 @@ describe("Dashboard upload form", () => {
     await upload(htmlFile("empty.html", ""));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Choose an .html file.",
+      "Choose an .html or .md file.",
     );
     expect(uploadPage).not.toHaveBeenCalled();
   });
@@ -189,7 +208,7 @@ describe("Dashboard upload form", () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(router.refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Keypass", { selector: "#upload-keypass" })).toHaveValue("");
-    expect(screen.getByText("Max 1.5 MB. .html or .htm")).toBeInTheDocument();
+    expect(screen.getByText("Max 1.5 MB. .html, .htm or .md")).toBeInTheDocument();
   });
 
   it("shows a pending state while uploading", async () => {

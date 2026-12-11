@@ -1,8 +1,8 @@
 # Architecture
 
-Shareable is a Next.js 16 application. Signed-in users upload `.html` files, and each file is shared through a link that asks for a keypass before the page is shown.
+Shareable is a Next.js 16 application. Signed-in users upload `.html` or Markdown (`.md`) files, and each file is shared through a link that asks for a keypass before the page is shown.
 
-The whole app is one Next.js project: the UI, the server logic and the auth API all run in the same deployment. Data is stored in one PostgreSQL database. There is no separate backend service, no middleware/proxy file, and no external storage: uploaded HTML is stored in a database column.
+The whole app is one Next.js project: the UI, the server logic and the auth API all run in the same deployment. Data is stored in one PostgreSQL database. There is no separate backend service, no middleware/proxy file, and no external storage: uploaded files are stored in a database column.
 
 ## 1. High-level overview
 
@@ -27,7 +27,7 @@ flowchart TB
             HomePage["/ — page.tsx<br/>dashboard (auth required)"]
             SignPages["/sign-in, /sign-up"]
             LockedPage["/p/[id] — page.tsx<br/>locked page"]
-            ViewRoute["/p/[id]/view — route.ts<br/>serves raw HTML"]
+            ViewRoute["/p/[id]/view — route.ts<br/>serves raw HTML<br/>or rendered Markdown"]
             AuthRoute["/api/auth/[...all] — route.ts<br/>better-auth handler"]
             Actions["Server Actions<br/>actions/pages.ts<br/>uploadPage, deletePage,<br/>updateKeypass, unlockPage"]
         end
@@ -36,6 +36,7 @@ flowchart TB
             Session["session.ts<br/>getCurrentUser()"]
             AuthLib["auth.ts<br/>getAuth() — better-auth"]
             Pages["pages.ts<br/>validation + page queries"]
+            Markdown["markdown.ts<br/>renders .md as HTML"]
             Access["access.ts<br/>keypass compare,<br/>HMAC access tokens"]
         end
 
@@ -55,7 +56,7 @@ flowchart TB
     SignPages -. "server-renders" .-> AuthScreen
     HomePage -. "server-renders" .-> Dashboard
     LockedPage -. "server-renders" .-> KeypassGate
-    ViewRoute -. "returns raw HTML" .-> Hosted
+    ViewRoute -. "returns HTML" .-> Hosted
 
     AuthScreen -- "authClient (fetch)" --> AuthRoute
     Dashboard -- "authClient.signOut" --> AuthRoute
@@ -69,6 +70,7 @@ flowchart TB
     LockedPage --> Access
     ViewRoute --> Pages
     ViewRoute --> Access
+    ViewRoute --> Markdown
     Actions --> Session
     Actions --> Pages
     Actions --> Access
@@ -86,17 +88,17 @@ flowchart TB
 
 - **Solid arrows** are interactions and calls. People only interact with what runs in their browser: the client components, or the hosted HTML document.
 - **Dotted arrows** show what each server route sends to the browser. When the browser opens a URL (for example `/sign-in`, or a share link), the matching route runs on the server and renders the client component for that screen.
-- **`/p/[id]/view` is the exception.** It has no client component. The route returns the uploaded HTML as a standalone, sandboxed document, so the visitor interacts with that document directly, not with Shareable's UI.
+- **`/p/[id]/view` is the exception.** It has no client component. The route returns the uploaded HTML, or the uploaded Markdown rendered as HTML, as a standalone, sandboxed document, so the visitor interacts with that document directly, not with Shareable's UI.
 
 ### Layers
 
 | Layer | Files | Role |
 |---|---|---|
 | **Routes (Server Components)** | `src/app/page.tsx`, `sign-in/page.tsx`, `sign-up/page.tsx`, `p/[id]/page.tsx`, `layout.tsx`, `not-found.tsx` | Render on the server. They read the session or the page record, redirect when needed, and pass data to client components. Dynamic content is wrapped in `<Suspense>` with skeleton fallbacks (needed because `cacheComponents` is enabled). |
-| **Route Handlers** | `src/app/api/auth/[...all]/route.ts`, `src/app/p/[id]/view/route.ts` | Plain HTTP endpoints. One forwards every auth request to better-auth. The other returns a stored HTML page as a raw response once the access cookie checks out. |
+| **Route Handlers** | `src/app/api/auth/[...all]/route.ts`, `src/app/p/[id]/view/route.ts` | Plain HTTP endpoints. One forwards every auth request to better-auth. The other returns a stored page (HTML as-is, Markdown rendered) as a raw response once the access cookie checks out. |
 | **Server Actions** | `src/app/actions/pages.ts` | All writes go through these: upload, delete, change keypass, unlock. They are called from client components like normal async functions. |
 | **Client Components** | `src/components/*.tsx` | Interactive UI: forms, toasts, clipboard and dialogs. `src/components/ui/*` contains shadcn/Radix primitives styled with Tailwind v4. |
-| **Server libraries** | `src/lib/*.ts` | Business logic. Files that import `"server-only"` (`access.ts`, `pages.ts`, `session.ts`) can never be bundled for the browser. `auth-client.ts`, `page-types.ts`, `user.ts` and `utils.ts` are safe on the client. |
+| **Server libraries** | `src/lib/*.ts` | Business logic. Files that import `"server-only"` (`access.ts`, `markdown.ts`, `pages.ts`, `session.ts`) can never be bundled for the browser. `auth-client.ts`, `page-types.ts`, `user.ts` and `utils.ts` are safe on the client. |
 | **Data layer** | `src/db/index.ts`, `src/db/schema.ts`, `drizzle.config.ts` | Drizzle ORM schema and a lazily created database client. |
 
 ## 2. Routes
@@ -106,7 +108,7 @@ flowchart TB
 | `/` | Page | Signed-in users | Redirects to `/sign-in` when there is no session. Otherwise lists the user's pages in the `Dashboard`. |
 | `/sign-in`, `/sign-up` | Page | Visitors who aren't signed in | Redirect to `/` when already signed in. Otherwise render `AuthScreen`. |
 | `/p/[id]` | Page | Public | Returns 404 when the ID isn't a UUID or the page doesn't exist. Redirects to `/view` when the access cookie is already valid. Otherwise shows `KeypassGate`. |
-| `/p/[id]/view` | Route Handler (`GET`) | Valid access cookie | Returns the stored HTML with strict security headers. Without a valid cookie it redirects back to `/p/[id]`. Returns 404 with its own "Page not found" page (`not-found-response.ts`) when the ID isn't a UUID or the page doesn't exist, because Route Handlers can't render `not-found.tsx`. |
+| `/p/[id]/view` | Route Handler (`GET`) | Valid access cookie | Returns the stored HTML, or rendered Markdown for `.md` files, with strict security headers. Without a valid cookie it redirects back to `/p/[id]`. Returns 404 with its own "Page not found" page (`not-found-response.ts`) when the ID isn't a UUID or the page doesn't exist, because Route Handlers can't render `not-found.tsx`. |
 | `/api/auth/*` | Route Handler | Public | better-auth endpoints: sign-up, sign-in, sign-out and session. |
 
 ## 3. Data model
@@ -151,7 +153,7 @@ erDiagram
         text id PK "random UUID"
         text user_id FK
         text file_name
-        text html "full uploaded document"
+        text html "full uploaded file (HTML or Markdown source)"
         text keypass "plain text"
         timestamptz created_at
         timestamptz updated_at
@@ -280,18 +282,18 @@ sequenceDiagram
     participant L as lib/pages.ts
     participant DB as PostgreSQL
 
-    O->>D: Choose .html file + keypass
-    D->>D: file.text() in the browser<br/>(checks .html/.htm extension)
+    O->>D: Choose .html or .md file + keypass
+    D->>D: file.text() in the browser<br/>(checks .html/.htm/.md extension)
     D->>A: FormData { fileName, html, keypass }
     A->>A: requireUser() (redirects to /sign-in if no session)
-    A->>L: normalizeFileName, isHtmlFileName,<br/>validateHtml (≤ 1.5M chars, no NUL),<br/>validateKeypass (4–200 chars)
+    A->>L: normalizeFileName, isHostableFileName,<br/>validateHtml (≤ 1.5M chars, no NUL),<br/>validateKeypass (4–200 chars)
     A->>DB: INSERT page (id = crypto.randomUUID())
     A->>A: revalidatePath("/")
     A-->>D: { ok: true }
     D->>D: toast + router.refresh()
 ```
 
-- The browser reads the file and sends its text. The server never receives a file upload. The Server Action body limit is raised to 2 MB in `next.config.ts` to fit the 1.5 MB HTML limit.
+- The browser reads the file and sends its text. The server never receives a file upload. The Server Action body limit is raised to 2 MB in `next.config.ts` to fit the 1.5 MB file limit.
 - `deletePage` and `updateKeypass` follow the same pattern. `requireUser()` → `isPageId()` → `getOwnedPage(user.id, pageId)` → a write scoped by **both** `id` and `user_id`, so users can only change their own pages.
 
 ### 4.3 Opening a shared page (keypass gate)
@@ -330,7 +332,7 @@ sequenceDiagram
     V->>VR: GET /p/{id}/view (with cookie)
     VR->>DB: getPageForAccess(id)
     VR->>AC: verifyPageAccess(id, cookie, keypass)
-    VR-->>V: Stored HTML + sandbox CSP and no-store headers
+    VR-->>V: Stored HTML (or rendered Markdown) + sandbox CSP and no-store headers
 ```
 
 ## 5. Page access token design (`src/lib/access.ts`)
@@ -359,6 +361,13 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 | `Referrer-Policy: no-referrer` | Keeps the share URL out of `Referer` headers on outbound links. |
 | `X-Robots-Tag: noindex` | Keeps search engines from indexing the content. The `/p/[id]` page also sets `robots: noindex, nofollow` metadata. |
 
+### Markdown files
+
+- **The file name decides the type.** A page whose `file_name` ends in `.md` is Markdown. There is no separate type column.
+- **The source is stored and rendered on every view.** The `html` column holds the Markdown exactly as uploaded. `src/lib/markdown.ts` converts it with `markdown-it` and wraps it in a styled document that follows the visitor's light or dark setting.
+- **Scripts are blocked.** Markdown can contain inline HTML, which isn't sanitized. Instead, Markdown pages get a stricter policy, `sandbox allow-popups allow-popups-to-escape-sandbox allow-downloads`. Without `allow-scripts`, the browser runs no scripts or inline event handlers. The other headers are the same as for HTML.
+- **Why `markdown-it`:** it limits nesting depth. In a test with hostile 1.5 MB files, `marked` overflowed the stack or blocked the server for several seconds. `markdown-it` took about 2 seconds at worst.
+
 ## 7. Configuration and deployment
 
 | Setting | Where | Purpose |
@@ -367,7 +376,7 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 | `BETTER_AUTH_SECRET` | env | Signs better-auth sessions **and** page access tokens. |
 | `BETTER_AUTH_URL` | env | Public base URL. Falls back to `https://$VERCEL_URL`, then `http://localhost:3000`. |
 | `cacheComponents`, `partialPrefetching` | `next.config.ts` | Next.js 16 rendering model. Static shells are prerendered and dynamic parts stream in through `<Suspense>`. |
-| `serverActions.bodySizeLimit: "2mb"` | `next.config.ts` | Allows HTML uploads up to the 1.5 MB limit. |
+| `serverActions.bodySizeLimit: "2mb"` | `next.config.ts` | Allows uploads up to the 1.5 MB limit. |
 | Turbopack CSS rule | `next.config.ts` | Processes Tailwind v4 through `@tailwindcss/turbopack`. |
 
 - **Local:** Docker `postgres:16`, then `npm run db:push`, then `npm run dev`.
@@ -376,7 +385,7 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 ## 8. Notable design decisions and trade-offs
 
 - **Keypasses are stored in plain text.** This was a product choice, made so the dashboard can show and copy a page's keypass again at any time. Nothing else in the code requires it. The cost is that anyone with database access can read every keypass, and the dashboard sends all of a user's keypasses to the browser on each load. Hashing is possible if the keypass is shown only when it's set. A related issue: the unlock cookie contains an unsalted SHA-256 of the keypass, which can be guessed offline if a cookie leaks. See [keypass_tradeoffs.md](./keypass_tradeoffs.md).
-- **HTML lives in Postgres.** This keeps the setup simple (no object storage), at the cost of row size. The 1.5 MB limit keeps that manageable.
+- **Uploaded files live in Postgres.** This keeps the setup simple (no object storage), at the cost of row size. The 1.5 MB limit keeps that manageable.
 - **No rate limiting on unlock attempts.** The only throttle is the 400 ms delay on each wrong keypass, so brute-forcing short keypasses (4 characters minimum) is possible.
 - **The schema allows many accounts per user, but there's only one today.** The better-auth schema is kept as-is, so social sign-in providers can be added later without a migration. Only the email/password (`credential`) provider is turned on, so each user has one account. See [section 3](#user-and-account-one-to-many-in-the-schema-one-to-one-in-practice).
 - **Email addresses aren't verified.** No verification email is sent and verification isn't required, so `user.email_verified` is always `false`. Anyone can sign up with an email address they don't own. See [section 3](#verification-short-lived-single-use-values-unused-today).

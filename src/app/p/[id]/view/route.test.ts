@@ -86,6 +86,54 @@ describe("GET /p/[id]/view", () => {
     });
   });
 
+  describe("Markdown pages", () => {
+    beforeEach(async () => {
+      pageId = (
+        await insertPage(state.testDb!.db, {
+          userId: "alice",
+          fileName: "notes.md",
+          html: "# Private report\n\nSome **bold** text.",
+          keypass: KEYPASS,
+        })
+      ).id;
+      state.jar = createCookieJar({
+        [PAGE_ACCESS_COOKIE]: signPageAccess(pageId, KEYPASS),
+      });
+    });
+
+    it("serves Markdown rendered as an HTML document", async () => {
+      const response = await get(pageId);
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).toMatch(/^<!DOCTYPE html>/);
+      expect(body).toContain("<title>notes.md</title>");
+      expect(body).toContain('<h1 id="private-report">Private report</h1>');
+      expect(body).toContain("<strong>bold</strong>");
+    });
+
+    it("sends the same headers as HTML pages, but with a sandbox that blocks scripts", async () => {
+      const response = await get(pageId);
+      expect(Object.fromEntries(response.headers)).toEqual({
+        "content-type": "text/html; charset=utf-8",
+        "content-disposition": "inline",
+        "content-security-policy":
+          "sandbox allow-popups allow-popups-to-escape-sandbox allow-downloads",
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "x-robots-tag": "noindex",
+      });
+    });
+
+    it("redirects to the keypass gate without a cookie", async () => {
+      state.jar = createCookieJar();
+      const response = await get(pageId);
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/p/${pageId}`);
+      expect(await response.text()).not.toContain("Private report");
+    });
+  });
+
   describe("without a valid access cookie", () => {
     async function expectRedirectToGate(response: Response) {
       expect(response.status).toBe(307);

@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { hostedPage } from "@/db/schema";
 import type { PageSummary } from "@/lib/page-types";
 
+export { isHostableFileName, isHtmlFileName, isMarkdownFileName } from "@/lib/page-types";
 export type { PageSummary };
 
 const MAX_HTML_LENGTH = 1_500_000;
@@ -26,11 +27,6 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 export function normalizeFileName(name: string) {
   const base = name.split(/[/\\]/).pop()?.trim() ?? "";
   return base.slice(0, 180);
-}
-
-export function isHtmlFileName(name: string) {
-  const lower = name.toLowerCase();
-  return lower.endsWith(".html") || lower.endsWith(".htm");
 }
 
 export function validateHtml(html: string) {

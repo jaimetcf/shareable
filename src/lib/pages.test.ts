@@ -11,7 +11,9 @@ vi.mock("@/db", () => ({
 import {
   getOwnedPage,
   getPageForAccess,
+  isHostableFileName,
   isHtmlFileName,
+  isMarkdownFileName,
   isPageId,
   listPages,
   normalizeFileName,
@@ -119,6 +121,26 @@ describe("isHtmlFileName", () => {
     "html",
   ])("rejects %j", (name) => {
     expect(isHtmlFileName(name)).toBe(false);
+  });
+});
+
+describe("isMarkdownFileName", () => {
+  it.each(["notes.md", "README.MD", "a.b.md"])("accepts %s", (name) => {
+    expect(isMarkdownFileName(name)).toBe(true);
+  });
+
+  it.each(["", "md", "notes.md.exe", "notes.mdx", "page.html"])("rejects %j", (name) => {
+    expect(isMarkdownFileName(name)).toBe(false);
+  });
+});
+
+describe("isHostableFileName", () => {
+  it.each(["page.html", "page.htm", "notes.md"])("accepts %s", (name) => {
+    expect(isHostableFileName(name)).toBe(true);
+  });
+
+  it.each(["", "notes.txt", "notes.md.exe"])("rejects %j", (name) => {
+    expect(isHostableFileName(name)).toBe(false);
   });
 });
 

@@ -89,6 +89,7 @@ export const hostedPage = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     fileName: text("file_name").notNull(),
+    // The uploaded file, unchanged: HTML, or Markdown when fileName ends in .md.
     html: text("html").notNull(),
     keypass: text("keypass").notNull(),
     ...timestamps,

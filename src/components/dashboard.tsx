@@ -40,7 +40,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { authClient } from "@/lib/auth-client";
-import type { PageSummary } from "@/lib/page-types";
+import { isHostableFileName, type PageSummary } from "@/lib/page-types";
 import type { CurrentUser } from "@/lib/user";
 
 async function submitUpload(
@@ -49,11 +49,10 @@ async function submitUpload(
 ): Promise<ActionState> {
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
-    return { error: "Choose an .html file." };
+    return { error: "Choose an .html or .md file." };
   }
-  const name = file.name.toLowerCase();
-  if (!name.endsWith(".html") && !name.endsWith(".htm")) {
-    return { error: "Only .html files can be hosted." };
+  if (!isHostableFileName(file.name)) {
+    return { error: "Only .html and .md files can be hosted." };
   }
   formData.set("html", await file.text());
   formData.set("fileName", file.name);
@@ -115,7 +114,7 @@ export function Dashboard({
               <Card className="border-dashed">
                 <CardContent className="flex flex-col items-start gap-2 py-8">
                   <FileCode2Icon className="size-5 text-muted-foreground" />
-                  <p className="font-medium">Upload an HTML file to get a share link.</p>
+                  <p className="font-medium">Upload an HTML or Markdown file to get a share link.</p>
                   <p className="max-w-sm text-sm text-muted-foreground">
                     Anyone with the link still needs the keypass before the page renders.
                   </p>
@@ -158,25 +157,25 @@ function UploadCard() {
       <CardHeader>
         <CardTitle>Upload a page</CardTitle>
         <CardDescription>
-          The HTML is stored as-is and served only after the keypass matches.
+          The file is stored as-is and served only after the keypass matches.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form ref={formRef} action={action} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="file">HTML file</Label>
+            <Label htmlFor="file">HTML or Markdown file</Label>
             <Input
               id="file"
               name="file"
               type="file"
-              accept=".html,.htm,text/html"
+              accept=".html,.htm,.md,text/html,text/markdown"
               required
               onChange={(event) => {
                 setFileName(event.target.files?.[0]?.name ?? null);
               }}
             />
             <p className="text-xs text-muted-foreground">
-              {fileName ? fileName : "Max 1.5 MB. .html or .htm"}
+              {fileName ? fileName : "Max 1.5 MB. .html, .htm or .md"}
             </p>
           </div>
           <div className="flex flex-col gap-2">

@@ -61,7 +61,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </CardTitle>
           <CardDescription>
             {isSignUp
-              ? "Host HTML files and share each one with a keypass."
+              ? "Host HTML and Markdown files and share each one with a keypass."
               : "Sign in with your email to manage hosted pages."}
           </CardDescription>
         </CardHeader>

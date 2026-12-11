@@ -15,7 +15,7 @@ import {
 import {
   getOwnedPage,
   getPageForAccess,
-  isHtmlFileName,
+  isHostableFileName,
   isPageId,
   normalizeFileName,
   validateHtml,
@@ -40,8 +40,8 @@ export async function uploadPage(
   const html = String(formData.get("html") ?? "");
   const keypass = String(formData.get("keypass") ?? "").trim();
 
-  if (!fileName || !isHtmlFileName(fileName)) {
-    return { error: "Choose an .html file." };
+  if (!fileName || !isHostableFileName(fileName)) {
+    return { error: "Choose an .html or .md file." };
   }
 
   const htmlError = validateHtml(html);

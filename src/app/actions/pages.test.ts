@@ -106,6 +106,17 @@ describe("uploadPage", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/");
   });
 
+  it("stores Markdown source unchanged", async () => {
+    const source = "# Notes\n\n- *one*\n- <b>two</b>\n";
+    const result = await uploadPage(
+      undefined,
+      form({ ...valid, fileName: "notes.md", html: source }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect((await allPages())[0]).toMatchObject({ fileName: "notes.md", html: source });
+  });
+
   it("strips any path from the file name", async () => {
     await uploadPage(
       undefined,
@@ -120,9 +131,9 @@ describe("uploadPage", () => {
   });
 
   it.each([
-    ["a missing file name", { fileName: undefined }, "Choose an .html file."],
-    ["an empty file name", { fileName: "" }, "Choose an .html file."],
-    ["a non-HTML file", { fileName: "notes.txt" }, "Choose an .html file."],
+    ["a missing file name", { fileName: undefined }, "Choose an .html or .md file."],
+    ["an empty file name", { fileName: "" }, "Choose an .html or .md file."],
+    ["a file that is not HTML or Markdown", { fileName: "notes.txt" }, "Choose an .html or .md file."],
     ["empty HTML", { html: "   " }, "That file is empty."],
     [
       "HTML with null bytes",

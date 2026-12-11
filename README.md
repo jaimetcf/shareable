@@ -1,6 +1,6 @@
 # Shareable
 
-Host `.html` files for signed-in users, and share each page behind a keypass.
+Host `.html` and Markdown (`.md`) files for signed-in users, and share each page behind a keypass.
 
 ## Local development
 

@@ -35,8 +35,13 @@ test.describe("hosting a page", () => {
     await expect(pageRow(page, "legacy.htm")).toBeVisible();
   });
 
-  test("rejects a file that is not HTML", async ({ page }) => {
-    await page.getByLabel("HTML file").setInputFiles({
+  test("accepts .md files", async ({ page }) => {
+    await hostPage(page, { fileName: "notes.md", html: "# Notes" });
+    await expect(pageRow(page, "notes.md")).toBeVisible();
+  });
+
+  test("rejects a file that is not HTML or Markdown", async ({ page }) => {
+    await page.getByLabel("HTML or Markdown file").setInputFiles({
       name: "notes.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("plain text"),
@@ -44,12 +49,12 @@ test.describe("hosting a page", () => {
     await page.locator("#upload-keypass").fill("open sesame");
     await page.getByRole("button", { name: "Host page" }).click();
 
-    await expect(page.locator(FORM_ERROR)).toHaveText("Only .html files can be hosted.");
+    await expect(page.locator(FORM_ERROR)).toHaveText("Only .html and .md files can be hosted.");
     await expect(page.getByText("Nothing hosted yet.")).toBeVisible();
   });
 
   test("rejects a file over 1.5 MB", async ({ page }) => {
-    await page.getByLabel("HTML file").setInputFiles({
+    await page.getByLabel("HTML or Markdown file").setInputFiles({
       name: "huge.html",
       mimeType: "text/html",
       buffer: Buffer.from(`<p>${"x".repeat(1_500_001)}</p>`),

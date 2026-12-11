@@ -6,14 +6,19 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **42 tests in 4 files**.
+They use [Playwright](https://playwright.dev/). There are **46 tests in 5 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 11 |
-| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 13 |
+| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 14 |
 | [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 17 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
+| [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
+
+## Branch tags
+
+A test that was added or changed on a feature branch has the branch name after its test name, for example `add/host-markdown-files`. Search this file for a branch name to find every test that belongs to that change. A tag on a heading means every test under that heading was added on that branch. Tests without a tag are older than this convention.
 
 ## Before you run them
 
@@ -51,6 +56,7 @@ Each test file on its own:
 | Dashboard | `npx playwright test e2e_tests/dashboard.spec.ts` |
 | Sharing | `npx playwright test e2e_tests/sharing.spec.ts` |
 | Sandbox | `npx playwright test e2e_tests/sandbox.spec.ts` |
+| Markdown | `npx playwright test e2e_tests/markdown.spec.ts` |
 
 When a test fails, Playwright saves a screenshot, a trace and a page snapshot in `test-results/`. Open a trace with `npx playwright show-trace <path to trace.zip>` to replay the test step by step. `test-results/` and `playwright-report/` are ignored by git.
 
@@ -63,7 +69,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | `playwright.config.ts` | Settings: tests live in `e2e_tests/`, run in Chromium at `http://localhost:3000`, in parallel. It starts the app with `npm run start` (the production build) and stops it afterwards. If an app is already running on port 3000, such as `npm run dev`, the tests use it instead. |
 | `e2e_tests/global-setup.ts` | Runs once before all tests and empties every table in the `DATABASE_URL` database. |
 | `e2e_tests/fixtures.ts` | Gives each test its own made-up client IP address (see "Rate limiting" below). Every spec file imports `test` and `expect` from here, not from `@playwright/test`. |
-| `e2e_tests/helpers.ts` | Shared steps: `newUser`, `signUp`, `signIn`, `hostPage` (uploads a file and returns its share link), `pageRow`, `unlock`, and `FORM_ERROR` (a locator for the app's error messages). |
+| `e2e_tests/helpers.ts` | Shared steps: `newUser`, `signUp`, `signIn`, `hostPage` (uploads an HTML or Markdown file and returns its share link), `pageRow`, `unlock`, and `FORM_ERROR` (a locator for the app's error messages). |
 
 **Why the production build?** It's what users get. It also exercises production-only behaviour, such as the access cookie's `secure` flag and Better Auth's rate limiting, which is off in development.
 
@@ -124,8 +130,9 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | keeps the page after a reload | The page is really saved: it's still listed after reloading. |
 | lists pages newest first | After uploading `first.html` then `second.html`, the list shows "2 hosted files" with `second.html` on top. |
 | accepts .htm files | A `.htm` file is hosted. |
-| rejects a file that is not HTML | `notes.txt` shows "Only .html files can be hosted." and nothing is added. |
-| rejects a file over 1.5 MB | A file over 1.5 MB is sent to the server, which answers "File is too large (max 1.5 MB)." Nothing is added. |
+| accepts .md files `add/host-markdown-files` | A Markdown file is hosted. |
+| rejects a file that is not HTML or Markdown `add/host-markdown-files` | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is added. |
+| rejects a file over 1.5 MB `add/host-markdown-files` | A file over 1.5 MB is sent to the server, which answers "File is too large (max 1.5 MB)." Nothing is added. |
 
 ### Managing a page
 
@@ -196,6 +203,24 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | a hosted page runs in a sandbox that cannot act as the app | A signed-in owner hosts and opens a "probe" page whose script tries things it must not do, and writes what happened into the page. The test checks that the script runs, but in an opaque origin (`null`) rather than the app's. It can't read the app's cookies or local storage (`SecurityError`), and can't call the app's API with the user's session (`TypeError`, blocked by the browser). It also checks the security headers and that the app's own pages still work normally. |
 
 If someone adds `allow-same-origin` to the sandbox policy, this test fails: the probe then reports the app's origin instead of `null`.
+
+---
+
+## Markdown: viewing hosted .md files
+
+`add/host-markdown-files` (every test in this section)
+
+**File:** `e2e_tests/markdown.spec.ts`
+**Page tested:** `/p/[id]/view` for a hosted `.md` file.
+**Setup:** each test signs up an owner who hosts `notes.md`. A visitor with no account then opens the share link, sees "Enter the keypass to open notes.md." and unlocks it.
+
+| Test | What it checks |
+|---|---|
+| a visitor unlocks a Markdown file and sees it formatted | The heading, table, bold text and task-list checkboxes are shown as formatted content with the page's styles. The tab title is `notes.md`. |
+| links to headings scroll to the section | Clicking `[the checklist](#checklist)` scrolls to the "Checklist" heading. |
+| scripts in a Markdown file do not run | A `<script>` and an `onerror` handler in the file reach the page, but the browser blocks both. |
+
+Unlike HTML pages, Markdown pages may not run scripts at all. If someone adds `allow-scripts` to the Markdown sandbox policy, the last test fails.
 
 ---
 

@@ -43,7 +43,7 @@ export async function signIn(page: Page, user: TestUser) {
 export type HostedPage = { id: string; fileName: string; keypass: string; shareUrl: string };
 
 /**
- * Uploads an HTML page from the dashboard and returns its share link.
+ * Uploads an HTML or Markdown file from the dashboard and returns its share link.
  * The link is read the way a user gets it: with the "Share link" button.
  */
 export async function hostPage(
@@ -54,9 +54,9 @@ export async function hostPage(
     keypass = "open sesame",
   }: { fileName?: string; html?: string; keypass?: string } = {},
 ): Promise<HostedPage> {
-  await page.getByLabel("HTML file").setInputFiles({
+  await page.getByLabel("HTML or Markdown file").setInputFiles({
     name: fileName,
-    mimeType: "text/html",
+    mimeType: fileName.endsWith(".md") ? "text/markdown" : "text/html",
     buffer: Buffer.from(html),
   });
   await page.locator("#upload-keypass").fill(keypass);
