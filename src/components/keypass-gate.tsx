@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { unlockPage, type ActionState } from "@/app/actions/pages";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,9 @@ export function KeypassGate({
     unlockPage,
     undefined,
   );
+  // The result whose error the visitor has started to fix.
+  const [dismissed, setDismissed] = useState<ActionState>();
+  const error = state === dismissed ? undefined : state?.error;
 
   return (
     <main className="relative flex min-h-full flex-1 items-center justify-center px-4">
@@ -43,7 +46,11 @@ export function KeypassGate({
               <span className="font-medium text-foreground">{fileName}</span>.
             </DialogDescription>
           </DialogHeader>
-          <form action={action} className="flex flex-col gap-4">
+          <form
+            action={action}
+            onChange={() => setDismissed(state)}
+            className="flex flex-col gap-4"
+          >
             <input type="hidden" name="pageId" value={pageId} />
             <div className="flex flex-col gap-2">
               <Label htmlFor="keypass">Keypass</Label>
@@ -55,12 +62,12 @@ export function KeypassGate({
                 autoFocus
                 required
                 minLength={4}
-                aria-invalid={state?.error ? true : undefined}
+                aria-invalid={error ? true : undefined}
               />
             </div>
-            {state?.error ? (
+            {error ? (
               <p className="text-sm text-destructive" role="alert">
-                {state.error}
+                {error}
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={pending}>

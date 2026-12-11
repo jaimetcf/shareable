@@ -2,7 +2,7 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **221 tests in 8 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **230 tests in 8 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
@@ -10,16 +10,25 @@ The tests follow the order in [unit_test_recommendations.md](./unit_test_recomme
 | 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 76 |
 | 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 39 |
 | 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 14 |
-| 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 6 |
-| | | `src/components/auth-screen.test.tsx` | 10 |
-| | | `src/components/dashboard.test.tsx` | 27 |
+| 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 8 |
+| | | `src/components/auth-screen.test.tsx` | 12 |
+| | | `src/components/dashboard.test.tsx` | 32 |
 | 6 | [Markdown rendering](#6-markdown-rendering) | `src/lib/markdown.test.ts` | 11 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
 
 ## Branch tags
 
-A test that was added or changed on a feature branch has the branch name after its test name, for example `add/host-markdown-files`. Search this file for a branch name to find every test that belongs to that change. A tag on a heading means every test under that heading was added on that branch. Tests without a tag are older than this convention.
+A test that was added or changed on a feature branch has a badge with the branch name after its test name:
+
+| Badge | Used for |
+|---|---|
+| ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Green: all other changes |
+
+A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
+
+To find every test of a change, search this file's Markdown source (not the rendered page) for the branch name. Each badge is an image in `docs/badges/`, with the branch name as its alternative text. A new branch needs its own image there.
 
 ## How the tests are set up
 
@@ -236,7 +245,7 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 | rejects "page.htmlx" | Extensions that only start with `html` are rejected. |
 | rejects "html" | The word `html` without a dot is rejected. |
 
-### `isMarkdownFileName`: checks for a Markdown file extension `add/host-markdown-files`
+### `isMarkdownFileName`: checks for a Markdown file extension ![add/host-markdown-files](./badges/add_host-markdown-files.svg)
 
 | Test | What it checks |
 |---|---|
@@ -249,7 +258,7 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 | rejects "notes.mdx" | Extensions that only start with `md` are rejected. |
 | rejects "page.html" | HTML files aren't treated as Markdown. |
 
-### `isHostableFileName`: checks that a file can be hosted at all `add/host-markdown-files`
+### `isHostableFileName`: checks that a file can be hosted at all ![add/host-markdown-files](./badges/add_host-markdown-files.svg)
 
 | Test | What it checks |
 |---|---|
@@ -323,12 +332,12 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 |---|---|
 | redirects to sign-in when not signed in, and stores nothing | A signed-out user is sent to `/sign-in` and no page is saved. |
 | stores the page for the signed-in user | The page is saved under Alice's account with a UUID, the dashboard is refreshed, and the result is `{ ok: true }`. |
-| stores Markdown source unchanged `add/host-markdown-files` | `notes.md` is saved with its Markdown source exactly as uploaded, not converted to HTML. |
+| stores Markdown source unchanged ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | `notes.md` is saved with its Markdown source exactly as uploaded, not converted to HTML. |
 | strips any path from the file name | `C:\Users\me\report.html` is saved as `report.html`. |
 | trims the keypass before storing it | Spaces around the keypass are removed before saving. |
-| rejects a missing file name `add/host-markdown-files` | Gives "Choose an .html or .md file." |
-| rejects an empty file name `add/host-markdown-files` | Gives "Choose an .html or .md file." |
-| rejects a file that is not HTML or Markdown `add/host-markdown-files` | `notes.txt` gives "Choose an .html or .md file." |
+| rejects a missing file name ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Gives "Choose an .html or .md file." |
+| rejects an empty file name ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Gives "Choose an .html or .md file." |
+| rejects a file that is not HTML or Markdown ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | `notes.txt` gives "Choose an .html or .md file." |
 | rejects empty HTML | Gives "That file is empty." |
 | rejects HTML with null bytes | Gives "That file contains characters that cannot be stored." |
 | rejects HTML over 1.5 MB | Gives "File is too large (max 1.5 MB)." |
@@ -396,7 +405,7 @@ The 400 ms delay is skipped in the tests so they stay fast. The tests still chec
 | sends the expected security headers | The response has exactly these headers and no others: `Content-Type` (HTML, UTF-8), `Content-Disposition: inline`, the sandbox `Content-Security-Policy`, `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Robots-Tag: noindex`. |
 | sandboxes the page without allow-same-origin | The hosted page runs in a sandbox. It can't act as the app (read its cookies or call its APIs) or navigate the visitor's whole tab. |
 
-### Markdown pages `add/host-markdown-files`
+### Markdown pages ![add/host-markdown-files](./badges/add_host-markdown-files.svg)
 
 | Test | What it checks |
 |---|---|
@@ -444,6 +453,8 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 | has no close button | The dialog can't be closed without the keypass. |
 | sends the page id and keypass to unlockPage | Submitting sends the page ID and typed keypass to the `unlockPage` server action. |
 | shows the error returned by unlockPage | A wrong keypass shows the error message, and the field is marked as invalid. |
+| clears the error when the visitor types again ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Typing in the keypass field removes the error message and the invalid mark. |
+| shows the error again after a second wrong keypass ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | A second wrong keypass shows the same message again. |
 | disables the button while checking | While the keypass is being checked, the button says "Checking…" and can't be clicked. It goes back to "Open page" afterwards. |
 
 ### Sign-in and sign-up screen
@@ -461,6 +472,8 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 | shows the error message and stays on the page | A failed sign-in shows the error, such as "Invalid email or password", and doesn't leave the page. |
 | shows a fallback message when the error has none | An error with no message shows "Something went wrong. Try again." |
 | clears the previous error when submitting again | The old error disappears when the user tries again. |
+| clears the error when the Email field is edited ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | The error stays when the field is only clicked, and disappears when the user types in it. |
+| clears the error when the Password field is edited ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | The same, for the password field. |
 | disables the button while signing in | While signing in, the button says "Please wait…" and can't be clicked. |
 
 **Sign-up mode**
@@ -481,7 +494,7 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 | Test | What it checks |
 |---|---|
 | shows the signed-in user's email | The header shows the user's email. |
-| shows an empty state when there are no pages `add/host-markdown-files` | With no pages: "Nothing hosted yet." and "Upload an HTML or Markdown file to get a share link." |
+| shows an empty state when there are no pages ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | With no pages: "Nothing hosted yet." and "Upload an HTML or Markdown file to get a share link." |
 | uses the singular for one page | One page shows "1 hosted file", not "1 hosted files". |
 | lists every page | Two pages show "2 hosted files" and both file names. |
 | signs out and goes to the sign-in page | "Sign out" signs the user out and goes to `/sign-in`. |
@@ -490,16 +503,28 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 
 | Test | What it checks |
 |---|---|
-| shows the chosen file name `add/host-markdown-files` | The hint "Max 1.5 MB. .html, .htm or .md" is replaced by the chosen file's name. |
+| shows the chosen file name ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | The hint "Max 1.5 MB. .html, .htm or .md" is replaced by the chosen file's name. |
 | reads the file and sends its HTML, name and keypass to uploadPage | The file's contents, name and keypass are sent to the `uploadPage` server action, without the file itself. |
 | accepts .htm files with an uppercase extension | `REPORT.HTM` is accepted. |
-| sends a Markdown file's source and name to uploadPage `add/host-markdown-files` | The source of `notes.md` is sent as-is, even when the browser reports no file type. |
-| lets the file picker offer HTML and Markdown files `add/host-markdown-files` | The file picker includes `.html`, `.htm` and `.md`. |
-| rejects a file that is not HTML or Markdown without calling the server `add/host-markdown-files` | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is sent. |
-| rejects an empty file without calling the server `add/host-markdown-files` | An empty file shows "Choose an .html or .md file." and nothing is sent. |
+| sends a Markdown file's source and name to uploadPage ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | The source of `notes.md` is sent as-is, even when the browser reports no file type. |
+| lets the file picker offer HTML and Markdown files ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | The file picker includes `.html`, `.htm` and `.md`. |
+| rejects a file that is not HTML or Markdown without calling the server ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is sent. |
+| rejects an empty file without calling the server ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | An empty file shows "Choose an .html or .md file." and nothing is sent. |
 | shows the server's error | An error from the server, such as "File is too large (max 1.5 MB).", is shown. |
-| confirms, resets the form and refreshes after a successful upload `add/host-markdown-files` | After a successful upload: one "Page hosted." message, the form is cleared, the file hint is back, and the list refreshes. |
+| confirms, resets the form and refreshes after a successful upload ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | After a successful upload: one "Page hosted." message, the form is cleared, the file hint is back, and the list refreshes. |
 | shows a pending state while uploading | While uploading, the button says "Uploading…" and can't be clicked. |
+
+**Upload form: after a failed upload** ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg)
+
+Each test starts by trying to upload `notes.txt`, which shows "Only .html and .md files can be hosted."
+
+| Test | What it checks |
+|---|---|
+| keeps the keypass and clears the old file name | The typed keypass is still there, and the file hint is back instead of `notes.txt`, because the file field is empty again. |
+| keeps the error when the user clicks without changing anything | Clicking on the page or in the keypass field doesn't remove the error. |
+| clears the error when another file is chosen | Choosing a new file removes the error and shows the new file's name. |
+| clears the error when the keypass is edited | Typing in the keypass field removes the error. |
+| shows the same error again when the next upload fails too | A second failed upload shows the message again. |
 
 **Page row: viewing**
 
@@ -537,7 +562,7 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 
 ## 6. Markdown rendering
 
-`add/host-markdown-files` (every test in this section)
+![add/host-markdown-files](./badges/add_host-markdown-files.svg) (every test in this section)
 
 **File:** `src/lib/markdown.test.ts`
 **Tests:** `src/lib/markdown.ts`, which turns a hosted `.md` file into a complete HTML document.

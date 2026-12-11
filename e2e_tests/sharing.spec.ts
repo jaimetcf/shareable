@@ -64,6 +64,17 @@ test.describe("the keypass screen (/p/[id])", () => {
     await context.close();
   });
 
+  test("clears the wrong-keypass error when the visitor types again", async ({ browser }) => {
+    const { context, page } = await visitor(browser);
+    await page.goto(hosted.shareUrl);
+    await unlock(page, "wrong keypass");
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+
+    await page.getByLabel("Keypass").press("o");
+    await expect(page.locator(FORM_ERROR)).toBeHidden();
+    await context.close();
+  });
+
   test("shows the not-found page for an unknown page", async ({ page }) => {
     await page.goto(`/p/${crypto.randomUUID()}`);
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();

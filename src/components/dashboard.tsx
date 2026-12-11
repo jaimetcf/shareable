@@ -9,7 +9,14 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -138,16 +145,29 @@ export function Dashboard({
 
 function UploadCard() {
   const router = useRouter();
-  const formRef = useRef<HTMLFormElement>(null);
   const acknowledged = useRef<ActionState | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [state, action, pending] = useActionState(submitUpload, undefined);
+  // Controlled, so a failed upload keeps it. React empties the file field after
+  // every submit, whether or not the upload worked.
+  const [keypass, setKeypass] = useState("");
+  const [state, action, pending] = useActionState(
+    async (previous: ActionState | undefined, formData: FormData) => {
+      const result = await submitUpload(previous, formData);
+      startTransition(() => {
+        setFileName(null);
+        if (result.ok) setKeypass("");
+      });
+      return result;
+    },
+    undefined,
+  );
+  // The result whose error the user has started to fix.
+  const [dismissed, setDismissed] = useState<ActionState>();
+  const error = state === dismissed ? undefined : state?.error;
 
   useEffect(() => {
     if (!state?.ok || acknowledged.current === state) return;
     acknowledged.current = state;
-    formRef.current?.reset();
-    setFileName(null);
     toast.success("Page hosted.");
     router.refresh();
   }, [state, router]);
@@ -161,7 +181,11 @@ function UploadCard() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form ref={formRef} action={action} className="flex flex-col gap-4">
+        <form
+          action={action}
+          onChange={() => setDismissed(state)}
+          className="flex flex-col gap-4"
+        >
           <div className="flex flex-col gap-2">
             <Label htmlFor="file">HTML or Markdown file</Label>
             <Input
@@ -189,11 +213,13 @@ function UploadCard() {
               minLength={4}
               maxLength={200}
               placeholder="Shared secret for this page"
+              value={keypass}
+              onChange={(event) => setKeypass(event.target.value)}
             />
           </div>
-          {state?.error ? (
+          {error ? (
             <p className="text-sm text-destructive" role="alert">
-              {state.error}
+              {error}
             </p>
           ) : null}
           <Button type="submit" disabled={pending}>

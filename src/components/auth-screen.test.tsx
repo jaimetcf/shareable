@@ -126,6 +126,19 @@ describe("AuthScreen in sign-in mode", () => {
     finish(ok());
   });
 
+  it.each(["Email", "Password"])("clears the error when the %s field is edited", async (label) => {
+    signIn.mockResolvedValue(failure("Invalid email or password"));
+    render(<AuthScreen mode="sign-in" />);
+    await fillAndSubmit("alice@example.com", "wrong-password");
+    await screen.findByRole("alert");
+
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText(label));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await user.keyboard("x");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("disables the button while signing in", async () => {
     let finish!: (value: AuthResult) => void;
     signIn.mockReturnValue(

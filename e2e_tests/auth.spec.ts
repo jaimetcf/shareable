@@ -80,6 +80,17 @@ test.describe("sign-in and sign-out", () => {
     await other.close();
   });
 
+  test("clears the sign-in error when the user edits a field", async ({ page }) => {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill(newUser().email);
+    await page.getByLabel("Password").fill("wrong-password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+
+    await page.getByLabel("Password").press("x");
+    await expect(page.locator(FORM_ERROR)).toBeHidden();
+  });
+
   test("shows an error for an unknown email", async ({ page }) => {
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill(newUser("nobody").email);

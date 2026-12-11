@@ -6,19 +6,28 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **46 tests in 5 files**.
+They use [Playwright](https://playwright.dev/). There are **50 tests in 5 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
-| [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 11 |
-| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 14 |
-| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 17 |
+| [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 12 |
+| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 16 |
+| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 | [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
 
 ## Branch tags
 
-A test that was added or changed on a feature branch has the branch name after its test name, for example `add/host-markdown-files`. Search this file for a branch name to find every test that belongs to that change. A tag on a heading means every test under that heading was added on that branch. Tests without a tag are older than this convention.
+A test that was added or changed on a feature branch has a badge with the branch name after its test name:
+
+| Badge | Used for |
+|---|---|
+| ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Green: all other changes |
+
+A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
+
+To find every test of a change, search this file's Markdown source (not the rendered page) for the branch name. Each badge is an image in `docs/badges/`, with the branch name as its alternative text. A new branch needs its own image there.
 
 ## Before you run them
 
@@ -105,6 +114,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 |---|---|
 | signs out, then signs back in | "Sign out" goes to `/sign-in`, after which `/` is no longer reachable. Signing in again opens the dashboard. |
 | shows an error for a wrong password | A wrong password shows an error and stays on `/sign-in`. |
+| clears the sign-in error when the user edits a field ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | After a failed sign-in, typing in the password field removes the error. |
 | shows an error for an unknown email | An email with no account shows an error and stays on `/sign-in`. |
 | sends signed-in users away from the sign-in and sign-up pages | A signed-in user opening `/sign-in` or `/sign-up` is sent to `/`. |
 | keeps the session in an httpOnly cookie | The session cookie exists and page scripts can't read it. |
@@ -130,9 +140,11 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | keeps the page after a reload | The page is really saved: it's still listed after reloading. |
 | lists pages newest first | After uploading `first.html` then `second.html`, the list shows "2 hosted files" with `second.html` on top. |
 | accepts .htm files | A `.htm` file is hosted. |
-| accepts .md files `add/host-markdown-files` | A Markdown file is hosted. |
-| rejects a file that is not HTML or Markdown `add/host-markdown-files` | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is added. |
-| rejects a file over 1.5 MB `add/host-markdown-files` | A file over 1.5 MB is sent to the server, which answers "File is too large (max 1.5 MB)." Nothing is added. |
+| accepts .md files ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | A Markdown file is hosted. |
+| rejects a file that is not HTML or Markdown ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is added. |
+| after a failed upload, keeps the error and keypass until the user picks another file ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | After `notes.txt` is rejected, the file field and its file name are cleared but the keypass stays. Clicking around keeps the error. Choosing `notes.md` removes it, and the upload then works with the kept keypass. |
+| editing the keypass clears the upload error ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Moving the cursor in the keypass field keeps the error. Typing a character removes it. |
+| rejects a file over 1.5 MB ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | A file over 1.5 MB is sent to the server, which answers "File is too large (max 1.5 MB)." Nothing is added. |
 
 ### Managing a page
 
@@ -167,6 +179,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | cannot be closed with Escape | Pressing Escape doesn't close the keypass dialog. |
 | tells search engines not to index it | The page has `<meta name="robots" content="noindex, nofollow">`. |
 | rejects a wrong keypass | A wrong keypass shows "That keypass does not match this page.", stays on the keypass screen, and sets no access cookie. |
+| clears the wrong-keypass error when the visitor types again ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | After a wrong keypass, typing in the field removes the error. |
 | shows the not-found page for an unknown page | A share link for a page that doesn't exist shows "Page not found". |
 | shows the not-found page for a malformed link | `/p/not-a-page-id` shows "Page not found". |
 | shows the not-found page, with a 404, for the view of an unknown page | `/p/<unknown id>/view` returns HTTP 404 and shows "Page not found". "Back home" opens the dashboard. |
@@ -208,7 +221,7 @@ If someone adds `allow-same-origin` to the sandbox policy, this test fails: the 
 
 ## Markdown: viewing hosted .md files
 
-`add/host-markdown-files` (every test in this section)
+![add/host-markdown-files](./badges/add_host-markdown-files.svg) (every test in this section)
 
 **File:** `e2e_tests/markdown.spec.ts`
 **Page tested:** `/p/[id]/view` for a hosted `.md` file.

@@ -66,7 +66,12 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="flex flex-col gap-4" method="post" onSubmit={onSubmit}>
+          <form
+            className="flex flex-col gap-4"
+            method="post"
+            onSubmit={onSubmit}
+            onChange={() => setError(null)}
+          >
             {isSignUp ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor={fieldId("name")}>Name</Label>

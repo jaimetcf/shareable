@@ -198,6 +198,50 @@ describe("Dashboard upload form", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  describe("after a failed upload", () => {
+    const ERROR = "Only .html and .md files can be hosted.";
+    const keypassField = () =>
+      screen.getByLabelText("Keypass", { selector: "#upload-keypass" });
+
+    beforeEach(async () => {
+      renderDashboard();
+      await upload(new File(["hello"], "notes.txt", { type: "text/plain" }));
+      await screen.findByRole("alert");
+    });
+
+    it("keeps the keypass and clears the old file name", () => {
+      expect(keypassField()).toHaveValue("open sesame");
+      expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
+      expect(screen.getByText("Max 1.5 MB. .html, .htm or .md")).toBeInTheDocument();
+    });
+
+    it("keeps the error when the user clicks without changing anything", async () => {
+      const user = userEvent.setup();
+      await user.click(document.body);
+      await user.click(keypassField());
+      expect(screen.getByRole("alert")).toHaveTextContent(ERROR);
+    });
+
+    it("clears the error when another file is chosen", async () => {
+      await userEvent
+        .setup()
+        .upload(screen.getByLabelText("HTML or Markdown file"), htmlFile());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("report.html")).toBeInTheDocument();
+    });
+
+    it("clears the error when the keypass is edited", async () => {
+      await userEvent.setup().type(keypassField(), "!");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(keypassField()).toHaveValue("open sesame!");
+    });
+
+    it("shows the same error again when the next upload fails too", async () => {
+      await upload(new File(["hello"], "again.txt", { type: "text/plain" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ERROR);
+    });
+  });
+
   it("confirms, resets the form and refreshes after a successful upload", async () => {
     vi.mocked(uploadPage).mockResolvedValue({ ok: true });
     renderDashboard();

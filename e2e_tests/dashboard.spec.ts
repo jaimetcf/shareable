@@ -53,6 +53,60 @@ test.describe("hosting a page", () => {
     await expect(page.getByText("Nothing hosted yet.")).toBeVisible();
   });
 
+  test("after a failed upload, keeps the error and keypass until the user picks another file", async ({
+    page,
+  }) => {
+    const file = page.getByLabel("HTML or Markdown file");
+    const keypass = page.locator("#upload-keypass");
+    await file.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("plain text"),
+    });
+    await keypass.fill("open sesame");
+    await page.getByRole("button", { name: "Host page" }).click();
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+
+    // The browser's file field is empty, and the text below it agrees.
+    await expect(file).toHaveValue("");
+    await expect(page.getByText("notes.txt")).toBeHidden();
+    await expect(keypass).toHaveValue("open sesame");
+
+    // Clicking around doesn't hide the message...
+    await page.getByRole("heading", { name: "Your pages" }).click();
+    await keypass.click();
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+
+    // ...but choosing another file does, and the kept keypass is used.
+    await file.setInputFiles({
+      name: "notes.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# Notes"),
+    });
+    await expect(page.locator(FORM_ERROR)).toBeHidden();
+    await page.getByRole("button", { name: "Host page" }).click();
+    await expect(pageRow(page, "notes.md").getByLabel("Keypass", { exact: true })).toHaveValue(
+      "open sesame",
+    );
+    await expect(keypass).toHaveValue("");
+  });
+
+  test("editing the keypass clears the upload error", async ({ page }) => {
+    await page.getByLabel("HTML or Markdown file").setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("plain text"),
+    });
+    await page.locator("#upload-keypass").fill("open sesame");
+    await page.getByRole("button", { name: "Host page" }).click();
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+
+    await page.locator("#upload-keypass").press("End");
+    await expect(page.locator(FORM_ERROR)).toBeVisible();
+    await page.locator("#upload-keypass").press("!");
+    await expect(page.locator(FORM_ERROR)).toBeHidden();
+  });
+
   test("rejects a file over 1.5 MB", async ({ page }) => {
     await page.getByLabel("HTML or Markdown file").setInputFiles({
       name: "huge.html",

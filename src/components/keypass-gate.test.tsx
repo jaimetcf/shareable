@@ -74,6 +74,35 @@ describe("KeypassGate", () => {
     );
   });
 
+  it("clears the error when the visitor types again", async () => {
+    vi.mocked(unlockPage).mockResolvedValue({
+      error: "That keypass does not match this page.",
+    });
+    renderGate();
+    await submitKeypass("wrong");
+    await screen.findByRole("alert");
+
+    await userEvent.setup().type(screen.getByLabelText("Keypass"), "o");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Keypass")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows the error again after a second wrong keypass", async () => {
+    vi.mocked(unlockPage).mockImplementation(async () => ({
+      error: "That keypass does not match this page.",
+    }));
+    renderGate();
+    await submitKeypass("wrong");
+    await screen.findByRole("alert");
+
+    await submitKeypass("also wrong");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That keypass does not match this page.",
+    );
+  });
+
   it("disables the button while checking", async () => {
     let finish!: (value: ActionState) => void;
     vi.mocked(unlockPage).mockReturnValue(
