@@ -14,9 +14,14 @@ flowchart TB
     subgraph Browser
         subgraph UI["Client components (src/components)"]
             AuthScreen["AuthScreen<br/>sign-in / sign-up form"]
-            Dashboard["Dashboard<br/>upload, list, keypass, delete"]
+            Dashboard["Dashboard<br/>upload, list, sort, search,<br/>keypass, delete"]
             KeypassGate["KeypassGate<br/>unlock dialog"]
         end
+        subgraph ClientLib["Browser-side libraries (src/lib)"]
+            ListLib["sort-pages.ts, search-pages.ts,<br/>phonetic.ts<br/>order and filter the list"]
+            SortPref["use-sort-preference.ts<br/>remembers the sort choice"]
+        end
+        Storage[("localStorage<br/>shareable.pageSort")]
         Hosted["Hosted HTML document<br/>(sandboxed, not app UI)"]
     end
 
@@ -62,6 +67,9 @@ flowchart TB
     Dashboard -- "authClient.signOut" --> AuthRoute
     Dashboard -- "server action calls" --> Actions
     KeypassGate -- "unlockPage action" --> Actions
+    Dashboard --> ListLib
+    Dashboard --> SortPref
+    SortPref --> Storage
 
     HomePage --> Session
     SignPages --> Session
@@ -97,17 +105,19 @@ flowchart TB
 | **Routes (Server Components)** | `src/app/page.tsx`, `sign-in/page.tsx`, `sign-up/page.tsx`, `p/[id]/page.tsx`, `layout.tsx`, `not-found.tsx` | Render on the server. They read the session or the page record, redirect when needed, and pass data to client components. Dynamic content is wrapped in `<Suspense>` with skeleton fallbacks (needed because `cacheComponents` is enabled). |
 | **Route Handlers** | `src/app/api/auth/[...all]/route.ts`, `src/app/p/[id]/view/route.ts` | Plain HTTP endpoints. One forwards every auth request to better-auth. The other returns a stored page (HTML as-is, Markdown rendered) as a raw response once the access cookie checks out. |
 | **Server Actions** | `src/app/actions/pages.ts` | All writes go through these: upload, delete, change keypass, unlock. They are called from client components like normal async functions. |
-| **Client Components** | `src/components/*.tsx` | Interactive UI: forms, toasts, clipboard and dialogs. `src/components/ui/*` contains shadcn/Radix primitives styled with Tailwind v4. |
-| **Server libraries** | `src/lib/*.ts` | Business logic. Files that import `"server-only"` (`access.ts`, `markdown.ts`, `pages.ts`, `session.ts`) can never be bundled for the browser. `auth-client.ts`, `page-types.ts`, `user.ts` and `utils.ts` are safe on the client. |
+| **Client Components** | `src/components/*.tsx` | Interactive UI: forms, toasts, clipboard and dialogs, plus sorting and searching the list of pages (see [section 4.4](#44-browsing-the-dashboard-layout-sorting-and-search)). `src/components/ui/*` contains shadcn/Radix primitives styled with Tailwind v4. |
+| **Server libraries** | `src/lib/access.ts`, `auth.ts`, `markdown.ts`, `pages.ts`, `session.ts` | Business logic. All except `auth.ts` import `"server-only"`, so they can never be bundled for the browser. |
+| **Browser-side libraries** | `src/lib/sort-pages.ts`, `search-pages.ts`, `phonetic.ts`, `use-sort-preference.ts`, `use-media-query.ts`, `auth-client.ts` | Code the client components use. The first three are plain functions that order and filter the list of pages. The two `use-*` files are React hooks. `auth-client.ts` calls the auth API. |
+| **Shared libraries** | `src/lib/page-types.ts`, `user.ts`, `utils.ts` | Types and small helpers that are safe on both sides. For example, the upload form and the Server Action use the same check for which files can be hosted. |
 | **Data layer** | `src/db/index.ts`, `src/db/schema.ts`, `drizzle.config.ts` | Drizzle ORM schema and a lazily created database client. |
 
 ## 2. Routes
 
 | Path | Type | Access | Behaviour |
 |---|---|---|---|
-| `/` | Page | Signed-in users | Redirects to `/sign-in` when there is no session. Otherwise lists the user's pages in the `Dashboard`. |
+| `/` | Page | Signed-in users | Redirects to `/sign-in` when there is no session. Otherwise lists the user's pages in the `Dashboard`, which sorts and searches them in the browser. |
 | `/sign-in`, `/sign-up` | Page | Visitors who aren't signed in | Redirect to `/` when already signed in. Otherwise render `AuthScreen`. |
-| `/p/[id]` | Page | Public | Returns 404 when the ID isn't a UUID or the page doesn't exist. Redirects to `/view` when the access cookie is already valid. Otherwise shows `KeypassGate`. |
+| `/p/[id]` | Page | Public | Shows the "Page not found" screen (`not-found.tsx`) when the ID isn't a UUID or the page doesn't exist. The HTTP status is still `200`, because the response has already started streaming when the page is looked up. Redirects to `/view` when the access cookie is already valid. Otherwise shows `KeypassGate`. |
 | `/p/[id]/view` | Route Handler (`GET`) | Valid access cookie | Returns the stored HTML, or rendered Markdown for `.md` files, with strict security headers. Without a valid cookie it redirects back to `/p/[id]`. Returns 404 with its own "Page not found" page (`not-found-response.ts`) when the ID isn't a UUID or the page doesn't exist, because Route Handlers can't render `not-found.tsx`. |
 | `/api/auth/*` | Route Handler | Public | better-auth endpoints: sign-up, sign-in, sign-out and session. |
 
@@ -335,6 +345,35 @@ sequenceDiagram
     VR-->>V: Stored HTML (or rendered Markdown) + sandbox CSP and no-store headers
 ```
 
+### 4.4 Browsing the dashboard: layout, sorting and search
+
+```mermaid
+flowchart LR
+    DB[("PostgreSQL")] -- "listPages(user.id)<br/>all pages, newest first" --> Home["/ (Server Component)"]
+    Home -- "pages prop" --> Search["searchPages()<br/>keep the matching names"]
+    Field["Search field"] -- "500 ms after the last change" --> Search
+    Search --> Sort["sortPages()<br/>put in the chosen order"]
+    Pref[("localStorage")] -- "useSortPreference()" --> Sort
+    Sort --> Cards["Page cards"]
+    Field -. "findMatches()<br/>bubbles around matches" .-> Cards
+```
+
+The server sends all of the user's pages at once, without their content: `listPages` selects the ID, file name, keypass and creation time, but not the `html` column. Everything below then happens in the browser, with no request to the server.
+
+**Sorting** (`sort-pages.ts`, `use-sort-preference.ts`)
+- With two or more pages, the user can sort by date added or by file name, in either direction. The default is newest first.
+- Dates are compared with `createdAt`, an exact ISO 8601 timestamp, because the label shown on the card is only accurate to the minute. File names ignore case and accents, and numbers sort by value (`page-2` before `page-10`).
+- The choice is saved in `localStorage` under `shareable.pageSort`, not in the database. It survives reloads and signing out, and is shared by the app's tabs, but it belongs to the browser, not the account. The server can't see it, so it renders the default order and the browser switches to the saved one right after hydrating.
+
+**Search** (`search-pages.ts`, `phonetic.ts`)
+- With at least one page, the user can search the file names. The search runs 500 ms after the last change to the field, and isn't remembered after a reload.
+- A file name matches when it contains the text (ignoring case and accents), or has words that sound like it. `soundKey()` turns a word into a key using English spelling rules, and words with the same key count as sounding alike: `fone` finds `phone-list.html`. Numbers, very short words and abbreviations without vowels are never compared by sound.
+- `findMatches()` also returns where each match is, so the card can put a bubble around it. When nothing matches, "No file names contain the text typed" replaces the list.
+
+**Layout**
+- The dashboard is exactly one screen tall and the window doesn't scroll. Only the list of page cards does, so the header, the upload card, and the sort and search controls stay in place.
+- Below 1024 px the upload card sits above the list instead of beside it, and its title folds it away. `useMediaQuery` tells the dashboard which layout applies. The card starts folded if the page cards wouldn't fit below it without scrolling.
+
 ## 5. Page access token design (`src/lib/access.ts`)
 
 The cookie `shareable_pass` holds a token made of three dot-separated parts:
@@ -381,11 +420,14 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 
 - **Local:** Docker `postgres:16`, then `npm run db:push`, then `npm run dev`.
 - **Production:** Vercel, with Neon Postgres added through the Vercel integration.
+- **Tests:** unit tests (Vitest) use PGlite, an in-memory Postgres, and need no setup. End-to-end tests (Playwright) run the production build on port 3100 against their own Docker database, `shareable-e2e-pg` on port 5433, so they never touch the development database. See [unit_tests_plan.md](./unit_tests_plan.md) and [e2e_tests.md](./e2e_tests.md).
 
 ## 8. Notable design decisions and trade-offs
 
 - **Keypasses are stored in plain text.** This was a product choice, made so the dashboard can show and copy a page's keypass again at any time. Nothing else in the code requires it. The cost is that anyone with database access can read every keypass, and the dashboard sends all of a user's keypasses to the browser on each load. Hashing is possible if the keypass is shown only when it's set. A related issue: the unlock cookie contains an unsalted SHA-256 of the keypass, which can be guessed offline if a cookie leaks. See [keypass_tradeoffs.md](./keypass_tradeoffs.md).
 - **Uploaded files live in Postgres.** This keeps the setup simple (no object storage), at the cost of row size. The 1.5 MB limit keeps that manageable.
+- **The dashboard sorts and searches in the browser.** Results show without a server request and no extra queries are needed. The cost is that every page is loaded on each visit, because there's no pagination. That suits tens or hundreds of pages per user. With many more, sorting and search would have to move to the database. See [section 4.4](#44-browsing-the-dashboard-layout-sorting-and-search).
+- **The sound search uses the app's own English rules.** `phonetic.ts` is a short list of spelling rules, not a library, so there's no dependency to maintain. It treats all vowels as the same, so it sometimes finds words that sound different (`time` finds `team.html`), and it doesn't cover sounds specific to other languages.
 - **No rate limiting on unlock attempts.** The only throttle is the 400 ms delay on each wrong keypass, so brute-forcing short keypasses (4 characters minimum) is possible.
 - **The schema allows many accounts per user, but there's only one today.** The better-auth schema is kept as-is, so social sign-in providers can be added later without a migration. Only the email/password (`credential`) provider is turned on, so each user has one account. See [section 3](#user-and-account-one-to-many-in-the-schema-one-to-one-in-practice).
 - **Email addresses aren't verified.** No verification email is sent and verification isn't required, so `user.email_verified` is always `false`. Anyone can sign up with an email address they don't own. See [section 3](#verification-short-lived-single-use-values-unused-today).
