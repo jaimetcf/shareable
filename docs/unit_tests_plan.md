@@ -2,18 +2,19 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **246 tests in 8 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **290 tests in 9 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
 | 1 | [Page access tokens](#1-page-access-tokens) | `src/lib/access.test.ts` | 38 |
-| 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 76 |
+| 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 77 |
 | 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 39 |
 | 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 14 |
 | 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 8 |
 | | | `src/components/auth-screen.test.tsx` | 12 |
-| | | `src/components/dashboard.test.tsx` | 48 |
+| | | `src/components/dashboard.test.tsx` | 67 |
 | 6 | [Markdown rendering](#6-markdown-rendering) | `src/lib/markdown.test.ts` | 11 |
+| 7 | [Sorting pages](#7-sorting-pages) | `src/lib/sort-pages.test.ts` | 24 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
 
@@ -24,7 +25,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -75,6 +76,7 @@ Run these commands from the project root.
 | 5. Sign-in and sign-up screen | `npx vitest run src/components/auth-screen.test.tsx` |
 | 5. Dashboard | `npx vitest run src/components/dashboard.test.tsx` |
 | 6. Markdown rendering | `npx vitest run src/lib/markdown.test.ts` |
+| 7. Sorting pages | `npx vitest run src/lib/sort-pages.test.ts` |
 
 Keep the quotes around the Route Handler path: some shells treat `[id]` as a pattern.
 
@@ -299,7 +301,8 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 | Test | What it checks |
 |---|---|
 | returns an empty list for a user with no pages | A new user gets an empty list. |
-| returns only the user's own pages, newest first | Alice sees only her pages, newest first, never Bob's. Also checks the date label format, such as `Mar 2, 2026, 2:05 PM UTC`. |
+| returns only the user's own pages, newest first ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Alice sees only her pages, newest first, never Bob's. Also checks the date label format, such as `Mar 2, 2026, 2:05 PM UTC`, and the exact timestamp used for sorting, such as `2026-03-02T14:05:00.000Z`. |
+| gives the exact time each page was added, finer than its label ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Two pages added in the same minute have the same label, but their timestamps, down to the millisecond, tell them apart, so sorting by date is exact. |
 | does not return the HTML | The page content isn't loaded for the list. |
 
 **`getOwnedPage`: checks that a user owns a page**
@@ -502,6 +505,32 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 | gives both scroll areas the slim scrollbar ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | The list and the upload card's panel use the `scrollbar-slim` style, a 4 px scrollbar. |
 | signs out and goes to the sign-in page | "Sign out" signs the user out and goes to `/sign-in`. |
 
+**Sorting** ![add/sort-page-cards](./badges/add_sort-page-cards.svg)
+
+The tests use three pages added in this order: `banana.html`, `apple.html`, `cherry.md`. The order of the pages themselves is tested in [7. Sorting pages](#7-sorting-pages); these tests check the controls and the list. The choice is saved in the browser's localStorage (`shareable.pageSort`), which is cleared before every test.
+
+| Test | What it checks |
+|---|---|
+| has no sort controls with no pages or a single page | The "Sort pages" group isn't shown with fewer than two pages. |
+| shows the sort controls once there are two pages | With two pages, the group has a "Sort by" menu and an "Order" menu. |
+| starts with the newest page first | "Date added" and descending are selected, and the list shows cherry, apple, banana. |
+| sorts by date added, oldest first | "Ascending (oldest first)" shows banana, apple, cherry. |
+| sorts by file name, A to Z and Z to A | "File name" with "Ascending (A–Z)" shows apple, banana, cherry; "Descending (Z–A)" reverses it. |
+| names each order in terms of what is being sorted | "Sort by" offers "Date added" and "File name". The order options read "Ascending (oldest first)" and "Descending (newest first)" for dates, and "Ascending (A–Z)" and "Descending (Z–A)" for names. |
+| keeps the chosen direction when switching what to sort by | Changing "Sort by" keeps ascending or descending as it was. |
+| keeps the chosen order when the list refreshes with a new page | After an upload refreshes the list, the choice stays, and the new page `avocado.html` shows in name order. |
+| goes back to the top of the list when the order changes | Changing the sort scrolls the list back to the top. |
+| remembering the choice: saves the choice in the browser | Each change is saved in localStorage, such as `{"key":"name","order":"asc"}`. |
+| remembering the choice: starts with the saved choice | With "File name, ascending" saved, the dashboard opens with those selected and the cards in name order. |
+| remembering the choice: keeps the choice when the dashboard is opened again | After choosing oldest first and closing the dashboard, opening it again still shows oldest first. |
+| remembering the choice: keeps the choice even while there are too few pages to show the controls | With only one page the controls are hidden, but the choice comes back when there are enough pages again. |
+| remembering the choice: starts newest first when the saved choice is damaged | Text that isn't valid gives the default. |
+| remembering the choice: starts newest first when the saved choice is an unknown sort | A sort the app doesn't know, such as by size, gives the default. |
+| remembering the choice: starts newest first when the saved choice is an unknown order | An order the app doesn't know gives the default. |
+| remembering the choice: follows a choice made in another tab | When another tab saves a new choice, the open dashboard switches to it. |
+| remembering the choice: still sorts when the browser won't save the choice | If the browser refuses to save, as in some private-browsing modes, sorting still works; nothing is saved. |
+| keeps each card's own details with it when reordered | After sorting, the first card shows `apple.html` with its own "Added" date. |
+
 **Upload card folding** ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg)
 
 jsdom has no `matchMedia`, so the tests use a stand-in that reports a narrow or wide screen and can switch between them. jsdom also has no layout, so every element is 0 px tall. The tests give the list of pages made-up heights instead, so that it either fits or needs scrolling.
@@ -608,6 +637,46 @@ Each test starts by trying to upload `notes.txt`, which shows "Only .html and .m
 Blocking scripts is the browser's job, through the sandbox header. The end-to-end tests check it.
 
 ---
+
+## 7. Sorting pages
+
+![add/sort-page-cards](./badges/add_sort-page-cards.svg) (every test in this section)
+
+**File:** `src/lib/sort-pages.test.ts`
+**Tests:** `src/lib/sort-pages.ts`, which puts the dashboard's page cards in the order the user picks (by date added or by file name, ascending or descending), and turns that choice into the text saved in the browser and back.
+**Setup:** no database and no mocks. Most tests use `banana.html`, `apple.html` and `cherry.md`, added in that order.
+
+| Test | What it checks |
+|---|---|
+| by date added: puts the newest first in descending order | Gives cherry, apple, banana. |
+| by date added: puts the oldest first in ascending order | Gives banana, apple, cherry. |
+| by date added: uses the exact time, down to the millisecond | Two pages 1 ms apart are put in the right order both ways. |
+| by date added: orders pages added at the same moment by file name, in the same direction | Ties are broken by name: A–Z when ascending, Z–A when descending. |
+| by file name: goes from A to Z in ascending order | Gives apple, banana, cherry. |
+| by file name: goes from Z to A in descending order | Gives cherry, banana, apple. |
+| by file name: ignores upper and lower case | `Alpha.html`, `beta.html`, `GAMMA.html` sort as if all were lowercase. |
+| by file name: compares numbers by value, so page-2 comes before page-10 | Gives `page-1.html`, `page-2.html`, `page-10.html`. |
+| by file name: orders pages with the same name by date added, in the same direction | Two `report.html` pages are ordered oldest first when ascending, newest first when descending. |
+| gives the same result whatever order the pages arrive in | Pages with the same name and time are ordered by id, so the result doesn't depend on the input order. |
+| returns a new array and leaves the original as it was | The input array isn't changed. |
+| handles an empty list and a single page | Both come back unchanged. |
+| defaults to newest first | The default sort is by date added, descending. |
+
+**Saving the sort choice**
+
+| Test | What it checks |
+|---|---|
+| reads back every choice it saved | All four combinations of sort and order come back unchanged after saving and reading. |
+| saves only the sort and the order | Anything else in the choice isn't saved. |
+| gives the default, newest first, for nothing saved | No saved choice gives the default. |
+| gives the default, newest first, for an empty string | So does an empty value. |
+| gives the default, newest first, for text that isn't JSON | So does damaged text. |
+| gives the default, newest first, for JSON that isn't an object | So does a number such as `42`. |
+| gives the default, newest first, for null | So does `null`. |
+| gives the default, newest first, for an unknown sort | So does a sort the app doesn't know, such as `size`. |
+| gives the default, newest first, for an unknown order | So does an order the app doesn't know. |
+| gives the default, newest first, for a missing order | So does a choice without an order. |
+| gives the default, newest first, for values of the wrong type | So do numbers or booleans instead of text. |
 
 ## Not covered by unit tests
 

@@ -50,7 +50,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { authClient } from "@/lib/auth-client";
 import { isHostableFileName, type PageSummary } from "@/lib/page-types";
+import { sortPages, type SortKey, type SortOrder } from "@/lib/sort-pages";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useSortPreference } from "@/lib/use-sort-preference";
 import type { CurrentUser } from "@/lib/user";
 
 /** Below Tailwind's lg breakpoint, where the upload card sits above the list. */
@@ -83,6 +85,18 @@ export function Dashboard({
   const router = useRouter();
   const [signingOut, startSignOut] = useTransition();
   const listRef = useRef<HTMLUListElement>(null);
+
+  // Sorting happens here, in the browser: every page is already loaded, so a
+  // new order shows at once. The choice is remembered in this browser, so it
+  // stays after uploads, removals and reloads.
+  const [{ key: sortKey, order: sortOrder }, setSort] = useSortPreference();
+  const sortedPages = sortPages(pages, sortKey, sortOrder);
+
+  function changeSort(key: SortKey, order: SortOrder) {
+    setSort({ key, order });
+    // Show the start of the newly ordered list.
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
 
   // On a narrow screen the upload card sits above the list, so its title can
   // fold it away to leave the list more room.
@@ -150,7 +164,7 @@ export function Dashboard({
             />
           </div>
           <section className="flex min-h-0 flex-col gap-3 self-stretch">
-            <div className="flex shrink-0 items-end justify-between gap-3">
+            <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
               <div>
                 <h1 className="text-lg font-medium tracking-tight">Your pages</h1>
                 <p className="text-sm text-muted-foreground">
@@ -159,6 +173,10 @@ export function Dashboard({
                     : `${pages.length} hosted ${pages.length === 1 ? "file" : "files"}`}
                 </p>
               </div>
+              {/* Nothing to sort with fewer than two pages. */}
+              {pages.length > 1 ? (
+                <SortControls sortKey={sortKey} sortOrder={sortOrder} onChange={changeSort} />
+              ) : null}
             </div>
             {pages.length === 0 ? (
               <Card className="border-dashed">
@@ -176,7 +194,7 @@ export function Dashboard({
                 aria-label="Hosted pages"
                 className="scrollbar-slim -m-1 flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-1"
               >
-                {pages.map((page) => (
+                {sortedPages.map((page) => (
                   <li key={page.id}>
                     <PageRow page={page} />
                   </li>
@@ -186,6 +204,55 @@ export function Dashboard({
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+const ORDER_LABELS: Record<SortKey, Record<SortOrder, string>> = {
+  date: { asc: "Ascending (oldest first)", desc: "Descending (newest first)" },
+  name: { asc: "Ascending (A–Z)", desc: "Descending (Z–A)" },
+};
+
+// Native selects: keyboard and screen-reader friendly, and they open the
+// phone's own picker on mobile. Styled to match the Input component.
+const selectClassName =
+  "h-8 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+function SortControls({
+  sortKey,
+  sortOrder,
+  onChange,
+}: {
+  sortKey: SortKey;
+  sortOrder: SortOrder;
+  onChange: (key: SortKey, order: SortOrder) => void;
+}) {
+  return (
+    <div role="group" aria-label="Sort pages" className="flex flex-wrap items-center gap-2">
+      <label htmlFor="sort-key" className="text-xs text-muted-foreground">
+        Sort by
+      </label>
+      <select
+        id="sort-key"
+        value={sortKey}
+        onChange={(event) => onChange(event.target.value as SortKey, sortOrder)}
+        className={selectClassName}
+      >
+        <option value="date">Date added</option>
+        <option value="name">File name</option>
+      </select>
+      <label htmlFor="sort-order" className="sr-only">
+        Order
+      </label>
+      <select
+        id="sort-order"
+        value={sortOrder}
+        onChange={(event) => onChange(sortKey, event.target.value as SortOrder)}
+        className={selectClassName}
+      >
+        <option value="asc">{ORDER_LABELS[sortKey].asc}</option>
+        <option value="desc">{ORDER_LABELS[sortKey].desc}</option>
+      </select>
     </div>
   );
 }

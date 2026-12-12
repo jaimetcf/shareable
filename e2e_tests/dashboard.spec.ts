@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { FORM_ERROR, hostPage, hostPages, pageRow, signUp } from "./helpers";
+import { FORM_ERROR, hostPage, hostPages, newUser, pageRow, signIn, signUp } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await signUp(page);
@@ -29,7 +29,10 @@ test.describe("hosting a page", () => {
     await hostPage(page, { fileName: "second.html" });
 
     await expect(page.getByText("2 hosted files")).toBeVisible();
-    await expect(page.getByRole("listitem")).toHaveText([/second\.html/, /first\.html/]);
+    // Scoped to the list: toast messages are list items too.
+    await expect(
+      page.getByRole("list", { name: "Hosted pages" }).getByRole("listitem"),
+    ).toHaveText([/second\.html/, /first\.html/]);
   });
 
   test("accepts .htm files", async ({ page }) => {
@@ -184,6 +187,171 @@ test.describe("managing a page", () => {
   });
 });
 
+test.describe("sorting", () => {
+  const sortBy = (page: Page) => page.getByLabel("Sort by");
+  const order = (page: Page) => page.getByLabel("Order", { exact: true });
+  /**
+   * The page cards' file names must show in exactly this order. Scoped to the
+   * list, because toast messages ("Page hosted.") are list items too.
+   */
+  const expectOrder = (page: Page, fileNames: string[]) =>
+    expect(page.getByRole("list", { name: "Hosted pages" }).getByRole("listitem")).toHaveText(
+      fileNames.map((name) => new RegExp(name.replace(".", "\\."))),
+    );
+
+  /** Hosts banana.html, then apple.html, then cherry.md. */
+  async function hostFruit(page: Page) {
+    await hostPage(page, { fileName: "banana.html" });
+    await hostPage(page, { fileName: "apple.html" });
+    await hostPage(page, { fileName: "cherry.md", html: "# Cherry" });
+    await expect(page.getByText("3 hosted files")).toBeVisible();
+  }
+
+  test("shows the sort controls only once there are two pages", async ({ page }) => {
+    const controls = page.getByRole("group", { name: "Sort pages" });
+    await expect(controls).toHaveCount(0);
+
+    await hostPage(page, { fileName: "one.html" });
+    await expect(controls).toHaveCount(0);
+
+    await hostPage(page, { fileName: "two.html" });
+    await expect(controls).toBeVisible();
+    await expect(sortBy(page)).toHaveValue("date");
+    await expect(order(page)).toHaveValue("desc");
+  });
+
+  test("sorts the page cards by date added and by file name, both ways", async ({ page }) => {
+    await hostFruit(page);
+
+    // Newest first, as before.
+    await expectOrder(page, ["cherry.md", "apple.html", "banana.html"]);
+
+    await order(page).selectOption({ label: "Ascending (oldest first)" });
+    await expectOrder(page, ["banana.html", "apple.html", "cherry.md"]);
+
+    await sortBy(page).selectOption({ label: "File name" });
+    await expect(order(page)).toHaveValue("asc");
+    await expectOrder(page, ["apple.html", "banana.html", "cherry.md"]);
+
+    await order(page).selectOption({ label: "Descending (Z–A)" });
+    await expectOrder(page, ["cherry.md", "banana.html", "apple.html"]);
+
+    await sortBy(page).selectOption({ label: "Date added" });
+    await expect(order(page).locator("option:checked")).toHaveText("Descending (newest first)");
+    await expectOrder(page, ["cherry.md", "apple.html", "banana.html"]);
+  });
+
+  test("keeps the chosen order while pages are added and removed", async ({ page }) => {
+    await hostFruit(page);
+    await sortBy(page).selectOption({ label: "File name" });
+    await order(page).selectOption({ label: "Ascending (A–Z)" });
+
+    // The new page lands in name order, not at the top.
+    await hostPage(page, { fileName: "avocado.html" });
+    await expect(page.getByText("4 hosted files")).toBeVisible();
+    await expect(sortBy(page)).toHaveValue("name");
+    await expectOrder(page, ["apple.html", "avocado.html", "banana.html", "cherry.md"]);
+
+    // Removing a page keeps the order too.
+    await pageRow(page, "banana.html").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await expectOrder(page, ["apple.html", "avocado.html", "cherry.md"]);
+
+  });
+
+  test("remembers the chosen order after a reload, without hydration errors", async ({
+    page,
+  }) => {
+    await hostFruit(page);
+    await sortBy(page).selectOption({ label: "File name" });
+    await order(page).selectOption({ label: "Ascending (A–Z)" });
+
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.reload();
+
+    await expect(sortBy(page)).toHaveValue("name");
+    await expect(order(page)).toHaveValue("asc");
+    await expectOrder(page, ["apple.html", "banana.html", "cherry.md"]);
+    // The server renders the default order; the saved one is applied after
+    // hydration, so React must not report a mismatch.
+    expect(errors.filter((text) => /hydrat/i.test(text))).toEqual([]);
+  });
+
+  test("remembers the chosen order after signing out and back in", async ({ browser }) => {
+    const page = await browser.newPage();
+    const user = await signUp(page, newUser("sort"));
+    await hostPage(page, { fileName: "banana.html" });
+    await hostPage(page, { fileName: "apple.html" });
+    await order(page).selectOption({ label: "Ascending (oldest first)" });
+    await expectOrder(page, ["banana.html", "apple.html"]);
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.waitForURL("**/sign-in");
+    await signIn(page, user);
+
+    await expect(order(page)).toHaveValue("asc");
+    await expectOrder(page, ["banana.html", "apple.html"]);
+    await page.close();
+  });
+
+  test("another browser starts with the newest page first", async ({ browser }) => {
+    const first = await browser.newPage();
+    const user = await signUp(first, newUser("sort"));
+    await hostPage(first, { fileName: "banana.html" });
+    await hostPage(first, { fileName: "apple.html" });
+    await sortBy(first).selectOption({ label: "File name" });
+    await order(first).selectOption({ label: "Ascending (A–Z)" });
+
+    // The same account in a separate browser, which has nothing saved.
+    const second = await browser.newPage();
+    await signIn(second, user);
+    await expect(sortBy(second)).toHaveValue("date");
+    await expect(order(second)).toHaveValue("desc");
+    await expectOrder(second, ["apple.html", "banana.html"]);
+
+    // The first browser keeps its own choice.
+    await first.reload();
+    await expect(sortBy(first)).toHaveValue("name");
+    await expectOrder(first, ["apple.html", "banana.html"]);
+    await first.close();
+    await second.close();
+  });
+
+  test("sorting starts the list from the top", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await hostPages(page, 5);
+    const list = page.getByRole("list", { name: "Hosted pages" });
+    await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    await sortBy(page).selectOption({ label: "File name" });
+
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+    await expect(pageRow(page, "page-5.html")).toBeInViewport();
+  });
+
+  test("works on a narrow screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await hostFruit(page);
+    const controls = page.getByRole("group", { name: "Sort pages" });
+
+    await expect(controls).toBeInViewport({ ratio: 1 });
+    await sortBy(page).selectOption({ label: "File name" });
+    await order(page).selectOption({ label: "Ascending (A–Z)" });
+    await expectOrder(page, ["apple.html", "banana.html", "cherry.md"]);
+    // The controls fit without making the window scroll.
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      ),
+    ).toBe(false);
+  });
+});
+
 test.describe("privacy between users", () => {
   test("users only see their own pages", async ({ page, browser }) => {
     await hostPage(page, { fileName: "private-to-alice.html" });
@@ -268,7 +436,7 @@ test.describe("scrolling", () => {
       await hostPage(page, { fileName: "latest.html" });
 
       await expect(page.getByText("6 hosted files")).toBeVisible();
-      await expect(page.getByRole("listitem").first()).toContainText("latest.html");
+      await expect(list.getByRole("listitem").first()).toContainText("latest.html");
       expect(await windowScrollY(page)).toBe(0);
     });
 

@@ -2,6 +2,9 @@ export type PageSummary = {
   id: string;
   fileName: string;
   keypass: string;
+  /** When the page was hosted, as an ISO 8601 timestamp in UTC (for sorting). */
+  createdAt: string;
+  /** The same moment for people to read, such as "Mar 2, 2026, 2:05 PM UTC". */
   createdLabel: string;
 };
 

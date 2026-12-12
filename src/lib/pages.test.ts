@@ -252,15 +252,37 @@ describe("database queries", () => {
           id: newer.id,
           fileName: "newer.html",
           keypass: "newer-pass",
+          createdAt: "2026-03-02T14:05:00.000Z",
           createdLabel: "Mar 2, 2026, 2:05 PM UTC",
         },
         {
           id: older.id,
           fileName: "older.html",
           keypass: "older-pass",
+          createdAt: "2026-03-01T09:30:00.000Z",
           createdLabel: "Mar 1, 2026, 9:30 AM UTC",
         },
       ]);
+    });
+
+    it("gives the exact time each page was added, finer than its label", async () => {
+      const db = state.testDb!.db;
+      await insertPage(db, {
+        userId: "alice",
+        fileName: "first.html",
+        createdAt: new Date("2026-03-02T14:05:10.250Z"),
+      });
+      await insertPage(db, {
+        userId: "alice",
+        fileName: "second.html",
+        createdAt: new Date("2026-03-02T14:05:40.500Z"),
+      });
+
+      const [second, first] = await listPages("alice");
+      // Same minute, so the labels match, but the timestamps still tell them apart.
+      expect(first.createdLabel).toBe(second.createdLabel);
+      expect(first.createdAt).toBe("2026-03-02T14:05:10.250Z");
+      expect(second.createdAt).toBe("2026-03-02T14:05:40.500Z");
     });
 
     it("does not return the HTML", async () => {

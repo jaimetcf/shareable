@@ -59,6 +59,7 @@ export async function listPages(userId: string): Promise<PageSummary[]> {
     id: row.id,
     fileName: row.fileName,
     keypass: row.keypass,
+    createdAt: row.createdAt.toISOString(),
     createdLabel: `${dateFormat.format(row.createdAt)} UTC`,
   }));
 }

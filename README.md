@@ -27,6 +27,8 @@ The project has unit tests and end-to-end tests. See these documents for what ea
 - Unit tests: [docs/unit_tests_plan.md](docs/unit_tests_plan.md)
 - End-to-end tests: [docs/e2e_tests.md](docs/e2e_tests.md)
 
+The end-to-end tests use their own Docker database container, `shareable-e2e-pg` on port 5433, which they create, start and empty automatically. They don't use or change the database in `.env`, so the `shareable-pg` container above keeps your data. Docker just needs to be running.
+
 ## Neon on Vercel
 
 Sign in with the Vercel CLI, link this project, and add the Neon integration so `DATABASE_URL` is provisioned:

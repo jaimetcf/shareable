@@ -1,8 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The app and the tests share the settings in .env (DATABASE_URL,
-// BETTER_AUTH_SECRET, BETTER_AUTH_URL). Next.js reads .env on its own.
-const baseURL = "http://localhost:3000";
+import { E2E_DATABASE_URL } from "./e2e_tests/e2e-database";
+
+// The tests run their own copy of the app on port 3100, not 3000, so they
+// never reuse an app you're running for development (`npm run dev` on 3000),
+// which uses your own database.
+const E2E_PORT = 3100;
+const baseURL = `http://localhost:${E2E_PORT}`;
 
 export default defineConfig({
   testDir: "./e2e_tests",
@@ -26,10 +30,17 @@ export default defineConfig({
   ],
   webServer: {
     // Test the production build, as users get it. Run `npm run build` first
-    // (`npm run test:e2e` does both). If the app is already running on
-    // port 3000 (for example `npm run dev`), it is reused locally.
-    command: "npm run start",
+    // (`npm run test:e2e` does both). Locally, an E2E app still running on
+    // port 3100 from an earlier run is reused.
+    command: `npm run start -- --port ${E2E_PORT}`,
     url: baseURL,
+    // These override .env, so the app under test uses the E2E database
+    // (the shareable-e2e-pg container, see e2e_tests/e2e-database.ts) and its
+    // own address. BETTER_AUTH_SECRET still comes from .env.
+    env: {
+      DATABASE_URL: E2E_DATABASE_URL,
+      BETTER_AUTH_URL: baseURL,
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
     stdout: "ignore",

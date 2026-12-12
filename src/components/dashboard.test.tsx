@@ -29,6 +29,7 @@ const PAGE: PageSummary = {
   id: "3f2b8c1e-9d4a-4b6f-8a2e-1c5d7e9f0a3b",
   fileName: "report.html",
   keypass: "open sesame",
+  createdAt: "2026-03-02T14:05:00.000Z",
   createdLabel: "Mar 2, 2026, 2:05 PM UTC",
 };
 
@@ -105,6 +106,8 @@ beforeEach(() => {
   router.refresh.mockReset();
   screenSize.narrow = false;
   layout.listOverflows = false;
+  // The sort choice is saved in localStorage; start every test without one.
+  localStorage.clear();
 });
 
 describe("Dashboard", () => {
@@ -182,6 +185,252 @@ describe("Dashboard", () => {
     expect(authClient.signOut).toHaveBeenCalled();
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/sign-in"));
     expect(router.refresh).toHaveBeenCalled();
+  });
+});
+
+describe("Dashboard sorting", () => {
+  // Added in this order: banana, then apple, then cherry.
+  const SORT_PAGES: PageSummary[] = [
+    {
+      ...PAGE,
+      id: "0189b7d4-1c2e-7f3a-9d5b-000000000001",
+      fileName: "banana.html",
+      createdAt: "2026-03-01T09:00:00.000Z",
+      createdLabel: "Mar 1, 2026, 9:00 AM UTC",
+    },
+    {
+      ...PAGE,
+      id: "0189b7d4-1c2e-7f3a-9d5b-000000000002",
+      fileName: "apple.html",
+      createdAt: "2026-03-02T09:00:00.000Z",
+      createdLabel: "Mar 2, 2026, 9:00 AM UTC",
+    },
+    {
+      ...PAGE,
+      id: "0189b7d4-1c2e-7f3a-9d5b-000000000003",
+      fileName: "cherry.md",
+      createdAt: "2026-03-03T09:00:00.000Z",
+      createdLabel: "Mar 3, 2026, 9:00 AM UTC",
+    },
+  ];
+
+  const sortBy = () => screen.getByLabelText<HTMLSelectElement>("Sort by");
+  const order = () => screen.getByLabelText<HTMLSelectElement>("Order");
+  /** The file names, top to bottom, as the list shows them. */
+  const shownOrder = () =>
+    within(screen.getByRole("list", { name: "Hosted pages" }))
+      .getAllByRole("listitem")
+      .map((item) => within(item).getByText(/\.(html|md)$/).textContent);
+  const optionLabels = (select: HTMLSelectElement) =>
+    [...select.options].map((option) => option.textContent);
+
+  it("has no sort controls with no pages or a single page", () => {
+    const { rerender } = renderDashboard([]);
+    expect(screen.queryByRole("group", { name: "Sort pages" })).not.toBeInTheDocument();
+
+    rerender(<Dashboard user={USER} pages={[PAGE]} />);
+    expect(screen.queryByRole("group", { name: "Sort pages" })).not.toBeInTheDocument();
+  });
+
+  it("shows the sort controls once there are two pages", () => {
+    renderDashboard(SORT_PAGES.slice(0, 2));
+    const group = screen.getByRole("group", { name: "Sort pages" });
+    expect(within(group).getByLabelText("Sort by")).toBeInTheDocument();
+    expect(within(group).getByLabelText("Order")).toBeInTheDocument();
+  });
+
+  it("starts with the newest page first", () => {
+    renderDashboard(SORT_PAGES);
+
+    expect(sortBy()).toHaveValue("date");
+    expect(order()).toHaveValue("desc");
+    expect(shownOrder()).toEqual(["cherry.md", "apple.html", "banana.html"]);
+  });
+
+  it("sorts by date added, oldest first", async () => {
+    renderDashboard(SORT_PAGES);
+
+    await userEvent.setup().selectOptions(order(), "Ascending (oldest first)");
+
+    expect(shownOrder()).toEqual(["banana.html", "apple.html", "cherry.md"]);
+  });
+
+  it("sorts by file name, A to Z and Z to A", async () => {
+    renderDashboard(SORT_PAGES);
+    const user = userEvent.setup();
+
+    await user.selectOptions(sortBy(), "File name");
+    await user.selectOptions(order(), "Ascending (A–Z)");
+    expect(shownOrder()).toEqual(["apple.html", "banana.html", "cherry.md"]);
+
+    await user.selectOptions(order(), "Descending (Z–A)");
+    expect(shownOrder()).toEqual(["cherry.md", "banana.html", "apple.html"]);
+  });
+
+  it("names each order in terms of what is being sorted", async () => {
+    renderDashboard(SORT_PAGES);
+    expect(optionLabels(sortBy())).toEqual(["Date added", "File name"]);
+    expect(optionLabels(order())).toEqual([
+      "Ascending (oldest first)",
+      "Descending (newest first)",
+    ]);
+
+    await userEvent.setup().selectOptions(sortBy(), "File name");
+
+    expect(optionLabels(order())).toEqual(["Ascending (A–Z)", "Descending (Z–A)"]);
+  });
+
+  it("keeps the chosen direction when switching what to sort by", async () => {
+    renderDashboard(SORT_PAGES);
+    const user = userEvent.setup();
+
+    // Descending by date (the default) becomes descending by name.
+    await user.selectOptions(sortBy(), "File name");
+    expect(order()).toHaveValue("desc");
+    expect(shownOrder()).toEqual(["cherry.md", "banana.html", "apple.html"]);
+
+    await user.selectOptions(order(), "Ascending (A–Z)");
+    await user.selectOptions(sortBy(), "Date added");
+    expect(order()).toHaveValue("asc");
+    expect(shownOrder()).toEqual(["banana.html", "apple.html", "cherry.md"]);
+  });
+
+  it("keeps the chosen order when the list refreshes with a new page", async () => {
+    const { rerender } = renderDashboard(SORT_PAGES);
+    const user = userEvent.setup();
+    await user.selectOptions(sortBy(), "File name");
+    await user.selectOptions(order(), "Ascending (A–Z)");
+
+    // The server lists pages newest first; the new page lands in name order.
+    const added: PageSummary = {
+      ...PAGE,
+      id: "0189b7d4-1c2e-7f3a-9d5b-000000000004",
+      fileName: "avocado.html",
+      createdAt: "2026-03-04T09:00:00.000Z",
+    };
+    rerender(<Dashboard user={USER} pages={[added, ...SORT_PAGES.toReversed()]} />);
+
+    expect(sortBy()).toHaveValue("name");
+    expect(order()).toHaveValue("asc");
+    expect(shownOrder()).toEqual(["apple.html", "avocado.html", "banana.html", "cherry.md"]);
+  });
+
+  it("goes back to the top of the list when the order changes", async () => {
+    renderDashboard(SORT_PAGES);
+    const list = screen.getByRole("list", { name: "Hosted pages" });
+    list.scrollTop = 250;
+
+    await userEvent.setup().selectOptions(sortBy(), "File name");
+
+    expect(list.scrollTop).toBe(0);
+  });
+
+  describe("remembering the choice", () => {
+    const STORAGE_KEY = "shareable.pageSort";
+
+    it("saves the choice in the browser", async () => {
+      renderDashboard(SORT_PAGES);
+      const user = userEvent.setup();
+
+      await user.selectOptions(sortBy(), "File name");
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ key: "name", order: "desc" });
+
+      await user.selectOptions(order(), "Ascending (A–Z)");
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ key: "name", order: "asc" });
+    });
+
+    it("starts with the saved choice", () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ key: "name", order: "asc" }));
+      renderDashboard(SORT_PAGES);
+
+      expect(sortBy()).toHaveValue("name");
+      expect(order()).toHaveValue("asc");
+      expect(shownOrder()).toEqual(["apple.html", "banana.html", "cherry.md"]);
+    });
+
+    it("keeps the choice when the dashboard is opened again", async () => {
+      const { unmount } = renderDashboard(SORT_PAGES);
+      await userEvent.setup().selectOptions(order(), "Ascending (oldest first)");
+      unmount();
+
+      renderDashboard(SORT_PAGES);
+
+      expect(sortBy()).toHaveValue("date");
+      expect(order()).toHaveValue("asc");
+      expect(shownOrder()).toEqual(["banana.html", "apple.html", "cherry.md"]);
+    });
+
+    it("keeps the choice even while there are too few pages to show the controls", async () => {
+      const { rerender } = renderDashboard(SORT_PAGES);
+      const user = userEvent.setup();
+      await user.selectOptions(sortBy(), "File name");
+      await user.selectOptions(order(), "Ascending (A–Z)");
+
+      rerender(<Dashboard user={USER} pages={[SORT_PAGES[0]]} />);
+      expect(screen.queryByRole("group", { name: "Sort pages" })).not.toBeInTheDocument();
+
+      rerender(<Dashboard user={USER} pages={SORT_PAGES} />);
+      expect(sortBy()).toHaveValue("name");
+      expect(shownOrder()).toEqual(["apple.html", "banana.html", "cherry.md"]);
+    });
+
+    it.each([
+      ["damaged", "{not json"],
+      ["an unknown sort", JSON.stringify({ key: "size", order: "asc" })],
+      ["an unknown order", JSON.stringify({ key: "name", order: "up" })],
+    ])("starts newest first when the saved choice is %s", (_label, saved) => {
+      localStorage.setItem(STORAGE_KEY, saved);
+      renderDashboard(SORT_PAGES);
+
+      expect(sortBy()).toHaveValue("date");
+      expect(order()).toHaveValue("desc");
+      expect(shownOrder()).toEqual(["cherry.md", "apple.html", "banana.html"]);
+    });
+
+    it("follows a choice made in another tab", () => {
+      renderDashboard(SORT_PAGES);
+
+      // What the browser does when another tab saves a new choice.
+      act(() => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ key: "name", order: "asc" }));
+        window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+      });
+
+      expect(sortBy()).toHaveValue("name");
+      expect(shownOrder()).toEqual(["apple.html", "banana.html", "cherry.md"]);
+    });
+
+    it("still sorts when the browser won't save the choice", async () => {
+      // A fresh copy of the modules, so this test's unsaved choice can't
+      // carry over to the other tests.
+      vi.resetModules();
+      const { Dashboard: FreshDashboard } = await import("@/components/dashboard");
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      });
+      render(<FreshDashboard user={USER} pages={SORT_PAGES} />);
+      const user = userEvent.setup();
+
+      await user.selectOptions(sortBy(), "File name");
+      await user.selectOptions(order(), "Ascending (A–Z)");
+
+      expect(shownOrder()).toEqual(["apple.html", "banana.html", "cherry.md"]);
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+  });
+
+  it("keeps each card's own details with it when reordered", async () => {
+    renderDashboard(SORT_PAGES);
+    const user = userEvent.setup();
+
+    await user.selectOptions(sortBy(), "File name");
+    await user.selectOptions(order(), "Ascending (A–Z)");
+
+    const first = within(screen.getByRole("list", { name: "Hosted pages" })).getAllByRole(
+      "listitem",
+    )[0];
+    expect(within(first).getByText("apple.html")).toBeInTheDocument();
+    expect(within(first).getByText("Added Mar 2, 2026, 9:00 AM UTC")).toBeInTheDocument();
   });
 });
 

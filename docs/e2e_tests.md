@@ -6,12 +6,12 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **66 tests in 6 files**.
+They use [Playwright](https://playwright.dev/). There are **74 tests in 6 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 12 |
-| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 29 |
+| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 37 |
 | [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 | [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
@@ -24,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -32,16 +32,30 @@ To find every test of a change, search this file's Markdown source (not the rend
 
 ## Before you run them
 
-1. **Postgres must be running.** The tests use the Docker container `shareable-pg` (see "Local development" in the README) and the database in `DATABASE_URL` in `.env`.
-2. **`.env` must have** `DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL=http://localhost:3000`.
-3. **The database schema must be up to date:** `npm run db:push`.
-4. **Chromium must be installed for Playwright.** Run this once per machine, since browsers aren't stored in the repo:
+1. **Docker must be running.** The tests create and start their own database container. You don't need to do anything else for the database (see "The E2E database" below).
+2. **`.env` must have** `BETTER_AUTH_SECRET`. The tests set their own `DATABASE_URL` and `BETTER_AUTH_URL` for the app they start.
+3. **Chromium must be installed for Playwright.** Run this once per machine, since browsers aren't stored in the repo:
    ```bash
    npx playwright install chromium
    ```
-5. **Port 3000 should be free**, unless you want the tests to use an app you're already running there (see below).
+4. **Ports 3100 and 5433 should be free.** The tests run their copy of the app on port 3100 and their database on port 5433. Your development app (port 3000) and database (port 5432) can keep running.
 
-> **Warning: the tests empty the database.** Before every run, all users, sessions, accounts and hosted pages in the `DATABASE_URL` database are deleted. Don't point `.env` at a database whose data you want to keep.
+### The E2E database ![add/sort-page-cards](./badges/add_sort-page-cards.svg)
+
+The tests have a Postgres of their own, in the Docker container `shareable-e2e-pg`, with the database `shareable_e2e` on port 5433. They never use the database in `.env` (`DATABASE_URL`, such as your `shareable-pg` container), so the users and pages you create for manual testing stay as they are between test runs.
+
+Before every run, `e2e_tests/global-setup.ts` does this automatically:
+
+1. Creates the container from the `postgres:16` image if it doesn't exist yet, or starts it if it's stopped. If it's already running, it's reused.
+2. Waits until Postgres accepts connections.
+3. Applies the current schema from `src/db/schema.ts` (`drizzle-kit push`), so you never need to run `npm run db:push` for the tests.
+4. Empties every table, so each run starts with no users and no pages.
+
+The container keeps its data in memory, since it's emptied on every run anyway. You can leave it running between runs, or stop or remove it any time (`docker stop shareable-e2e-pg` or `docker rm -f shareable-e2e-pg`). The next run creates or starts it again. To look inside after a run: `docker exec -it shareable-e2e-pg psql -U postgres -d shareable_e2e`.
+
+The app the tests start gets `DATABASE_URL` (the E2E database) and `BETTER_AUTH_URL` (`http://localhost:3100`) from `playwright.config.ts`. These take priority over `.env`.
+
+> **The tests empty only their own database.** All users, sessions, accounts and hosted pages in `shareable_e2e` are deleted before every run. Your development database isn't touched.
 
 ## How to run them
 
@@ -77,10 +91,11 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 
 | File | Purpose |
 |---|---|
-| `playwright.config.ts` | Settings: tests live in `e2e_tests/`, run in Chromium at `http://localhost:3000`, in parallel. It starts the app with `npm run start` (the production build) and stops it afterwards. If an app is already running on port 3000, such as `npm run dev`, the tests use it instead. |
-| `e2e_tests/global-setup.ts` | Runs once before all tests and empties every table in the `DATABASE_URL` database. |
+| `playwright.config.ts` | Settings: tests live in `e2e_tests/`, run in Chromium at `http://localhost:3100`, in parallel. It starts the app with `npm run start -- --port 3100` (the production build), pointed at the E2E database, and stops it afterwards. If an E2E app from an earlier run is still on port 3100, the tests use it instead. Port 3100 rather than 3000 means a development app (`npm run dev`), which uses your own database, is never used by mistake. |
+| `e2e_tests/e2e-database.ts` ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | The E2E database's settings (container `shareable-e2e-pg`, port 5433, database `shareable_e2e`) and the steps that prepare it: create or start the container, wait for it, apply the schema and empty it. |
+| `e2e_tests/global-setup.ts` | Runs once before all tests and prepares the E2E database (see "The E2E database" above). |
 | `e2e_tests/fixtures.ts` | Gives each test its own made-up client IP address (see "Rate limiting" below). Every spec file imports `test` and `expect` from here, not from `@playwright/test`. |
-| `e2e_tests/helpers.ts` | Shared steps: `newUser`, `signUp`, `signIn`, `hostPage` (uploads an HTML or Markdown file and returns its share link), `pageRow`, `unlock`, and `FORM_ERROR` (a locator for the app's error messages). |
+| `e2e_tests/helpers.ts` | Shared steps: `newUser`, `signUp`, `signIn`, `hostPage` (uploads an HTML or Markdown file and returns its share link), `hostPages` (quickly uploads `page-1.html`, `page-2.html` and so on), `pageRow`, `unlock`, and `FORM_ERROR` (a locator for the app's error messages). |
 
 **Why the production build?** It's what users get. It also exercises production-only behaviour, such as the access cookie's `secure` flag and Better Auth's rate limiting, which is off in development.
 
@@ -140,7 +155,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 |---|---|
 | adds the page to the list | After uploading, the list shows "1 hosted file" and the row says when it was added, in UTC. |
 | keeps the page after a reload | The page is really saved: it's still listed after reloading. |
-| lists pages newest first | After uploading `first.html` then `second.html`, the list shows "2 hosted files" with `second.html` on top. |
+| lists pages newest first ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | After uploading `first.html` then `second.html`, the list shows "2 hosted files" with `second.html` on top. Only the cards in the "Hosted pages" list are checked, since toast messages are list items too. |
 | accepts .htm files | A `.htm` file is hosted. |
 | accepts .md files ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | A Markdown file is hosted. |
 | rejects a file that is not HTML or Markdown ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | `notes.txt` shows "Only .html and .md files can be hosted." and nothing is added. |
@@ -154,7 +169,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 |---|---|
 | shows and hides the keypass | The keypass is hidden at first and has the right value. "Show keypass" reveals it. |
 | copies the keypass to the clipboard | "Copy keypass" puts the keypass on the real clipboard and shows "Keypass copied." |
-| gives a share link on this site | "Share link" copies `http://localhost:3000/p/<id>`. |
+| gives a share link on this site | "Share link" copies the app's own address plus `/p/<id>`, such as `http://localhost:3100/p/<id>`. |
 | changes the keypass | "Set keypass" saves the new keypass, shows "Keypass updated.", updates the shown keypass and clears the field. |
 | removes a page after confirmation | "Remove" asks "Remove this page?". Confirming shows "Page removed." and the list is empty. |
 | keeps the page when removal is cancelled | "Cancel" closes the dialog and the page stays. |
@@ -169,7 +184,7 @@ The dashboard is always exactly one screen tall, and the window itself doesn't s
 |---|---|
 | scrolls only the page cards, while the upload card stays put | At 1280×720 the list can scroll and the window can't. Turning the mouse wheel over the list moves the cards up. The window stays at the top, and the upload card and the heading don't move. Scrolled to the end, the oldest card is on screen and the upload card is still fully visible in the same place. |
 | scrolling over the upload card moves nothing | The mouse wheel over the upload card scrolls neither the window nor the list. |
-| the upload form still works with the list scrolled down | With the list scrolled to the end, uploading `latest.html` works. The list shows "6 hosted files" with `latest.html` first. |
+| the upload form still works with the list scrolled down ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | With the list scrolled to the end, uploading `latest.html` works. The list shows "6 hosted files" with `latest.html` first. Only the cards in the "Hosted pages" list are checked. |
 | never starts with the upload card folded, even when the list needs scrolling | After reloading with 5 pages at 1280×720, the list scrolls, but the title is plain text, not a toggle, and the form is shown. |
 | in a short window, the upload card scrolls on its own so it can still be used | At 1280×420 the upload card doesn't fit, so it scrolls inside its own column instead of being cut off. The window still doesn't scroll, and a page can be uploaded. |
 
@@ -185,6 +200,21 @@ The dashboard is always exactly one screen tall, and the window itself doesn't s
 | starts with the upload card open when it and the page cards fit | After reloading with 1 page on a tall phone screen (430×932), the card is open and the list doesn't need scrolling. |
 | starts with the upload card open when there are no pages | After reloading with no pages, the card is open. |
 | a folded card opens again when the window becomes wide | After folding the card and widening the window to 1280×720, the whole form is shown again and the title is plain text, not a button. |
+
+### Sorting ![add/sort-page-cards](./badges/add_sort-page-cards.svg)
+
+With two or more pages, a "Sort pages" group appears next to "Your pages". It has a **Sort by** menu (Date added, File name) and an **Order** menu (Ascending, Descending). The order options name what they mean for the chosen sort: "Ascending (oldest first)" and "Descending (newest first)" for dates, "Ascending (A–Z)" and "Descending (Z–A)" for names. It starts with the newest page first, as before. The choice is remembered in the browser (localStorage), so it stays after a reload and after signing out and back in, while another browser starts with newest first. Several tests upload `banana.html`, then `apple.html`, then `cherry.md`, so the date order and the name order differ.
+
+| Test | What it checks |
+|---|---|
+| shows the sort controls only once there are two pages | With no pages or one page there are no sort controls. With two, they show "Date added" and descending. |
+| sorts the page cards by date added and by file name, both ways | Newest first gives cherry, apple, banana, and oldest first gives banana, apple, cherry. Switching to "File name" keeps the direction (ascending: apple, banana, cherry). Z–A gives cherry, banana, apple. Switching back to "Date added" keeps descending, now labelled "Descending (newest first)". |
+| keeps the chosen order while pages are added and removed | With A–Z chosen, uploading `avocado.html` puts it second, not at the top, and removing a page keeps the order. |
+| remembers the chosen order after a reload, without hydration errors | With A–Z chosen, after a reload "File name" and ascending are still selected and the cards are in name order. The server renders the default order and the browser applies the saved one after hydrating, so the test also checks that the browser console reports no hydration error. |
+| remembers the chosen order after signing out and back in | With oldest first chosen, signing out and signing back in in the same browser keeps that order. |
+| another browser starts with the newest page first | The same account, signed in from a separate browser with nothing saved, starts with "Date added" and descending. The first browser keeps its own choice after a reload. |
+| sorting starts the list from the top | With 5 pages and the list scrolled to the end, changing the sort scrolls the list back to the top. |
+| works on a narrow screen | At 390×844 the sort controls fit on screen and sort the cards, and the window still doesn't scroll. |
 
 ### Privacy between users
 
