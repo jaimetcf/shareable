@@ -6,15 +6,16 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **50 tests in 5 files**.
+They use [Playwright](https://playwright.dev/). There are **66 tests in 6 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 12 |
-| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 16 |
+| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 29 |
 | [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 | [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
+| [Scrollbar: the slim scrollbar](#scrollbar-the-slim-scrollbar) | `e2e_tests/scrollbar.spec.ts` | 3 |
 
 ## Branch tags
 
@@ -23,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -66,6 +67,7 @@ Each test file on its own:
 | Sharing | `npx playwright test e2e_tests/sharing.spec.ts` |
 | Sandbox | `npx playwright test e2e_tests/sandbox.spec.ts` |
 | Markdown | `npx playwright test e2e_tests/markdown.spec.ts` |
+| Scrollbar | `npx playwright test e2e_tests/scrollbar.spec.ts` |
 
 When a test fails, Playwright saves a screenshot, a trace and a page snapshot in `test-results/`. Open a trace with `npx playwright show-trace <path to trace.zip>` to replay the test step by step. `test-results/` and `playwright-report/` are ignored by git.
 
@@ -157,6 +159,33 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | removes a page after confirmation | "Remove" asks "Remove this page?". Confirming shows "Page removed." and the list is empty. |
 | keeps the page when removal is cancelled | "Cancel" closes the dialog and the page stays. |
 
+### Scrolling ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg)
+
+The dashboard is always exactly one screen tall, and the window itself doesn't scroll. Only the list of page cards ("Hosted pages") scrolls. The header, the "Your pages" heading and the upload card stay where they are. On wide screens (1024 px and wider) the upload card is beside the list. On narrow screens, such as phones, it's above the list, and clicking its title "Upload a page" folds it away to leave more room for the list. When the dashboard opens on a narrow screen (or the window becomes narrow), the card starts folded only if, open, it would leave too little room for the page cards to fit without scrolling. Otherwise it starts open. Uploading pages never folds an open card. Most tests first upload `page-1.html` to `page-4.html` or `page-5.html`, more cards than fit on the screen.
+
+**On a wide screen**
+
+| Test | What it checks |
+|---|---|
+| scrolls only the page cards, while the upload card stays put | At 1280×720 the list can scroll and the window can't. Turning the mouse wheel over the list moves the cards up. The window stays at the top, and the upload card and the heading don't move. Scrolled to the end, the oldest card is on screen and the upload card is still fully visible in the same place. |
+| scrolling over the upload card moves nothing | The mouse wheel over the upload card scrolls neither the window nor the list. |
+| the upload form still works with the list scrolled down | With the list scrolled to the end, uploading `latest.html` works. The list shows "6 hosted files" with `latest.html` first. |
+| never starts with the upload card folded, even when the list needs scrolling | After reloading with 5 pages at 1280×720, the list scrolls, but the title is plain text, not a toggle, and the form is shown. |
+| in a short window, the upload card scrolls on its own so it can still be used | At 1280×420 the upload card doesn't fit, so it scrolls inside its own column instead of being cut off. The window still doesn't scroll, and a page can be uploaded. |
+
+**On a narrow screen**
+
+| Test | What it checks |
+|---|---|
+| keeps the upload card at the top while the page cards scroll | At 390×844, after uploading 4 pages, the card is still open even though the list is now too long. The upload card is above the list. Only the list scrolls: turning the mouse wheel over it moves the cards, while the window and the upload card stay put. Scrolled to the end, the oldest card is on screen and the upload card is still fully visible in the same place. |
+| folds the upload card by its title to give the list more room | The title "Upload a page" is a button that starts expanded. Clicking it hides the form but keeps the title on screen, and the list grows by more than 150 px. The window still doesn't scroll. Clicking it again shows the form and gives the list its old height back. |
+| uploads work after folding and unfolding the card | A keypass typed before folding is still there after unfolding, and uploading `phone.html` with it works. |
+| in a short window, the upload card takes at most 60% of the height | At 390×500 the upload card is limited to 60% of the window and scrolls on its own. The window doesn't scroll, and a page can still be uploaded. |
+| starts with the upload card folded when the page cards wouldn't fit beside it | After reloading with 4 pages at 390×844, the card is folded, the newest page card is on screen and the window doesn't scroll. Clicking the title opens the card, and the list gets shorter. |
+| starts with the upload card open when it and the page cards fit | After reloading with 1 page on a tall phone screen (430×932), the card is open and the list doesn't need scrolling. |
+| starts with the upload card open when there are no pages | After reloading with no pages, the card is open. |
+| a folded card opens again when the window becomes wide | After folding the card and widening the window to 1280×720, the whole form is shown again and the title is plain text, not a button. |
+
 ### Privacy between users
 
 | Test | What it checks |
@@ -234,6 +263,23 @@ If someone adds `allow-same-origin` to the sandbox policy, this test fails: the 
 | scripts in a Markdown file do not run | A `<script>` and an `onerror` handler in the file reach the page, but the browser blocks both. |
 
 Unlike HTML pages, Markdown pages may not run scripts at all. If someone adds `allow-scripts` to the Markdown sandbox policy, the last test fails.
+
+---
+
+## Scrollbar: the slim scrollbar
+
+![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) (every test in this section)
+
+**File:** `e2e_tests/scrollbar.spec.ts`
+**Page tested:** `/`, the dashboard. Every test starts by signing up a new user.
+
+The dashboard's scroll areas use a 4 px scrollbar, much narrower than the browser's usual one (about 15 px). The tests also measure the usual width on a throwaway element, to check that the slim one really is narrower. Headless Chromium normally hides scrollbars, so this file turns that off (`--hide-scrollbars`). Playwright only allows that setting for a whole file, which is why these tests aren't in `dashboard.spec.ts`.
+
+| Test | What it checks |
+|---|---|
+| the page list's scrollbar is 4px wide, narrower than usual, on a wide screen | With 5 pages at 1280×720, the list's scrollbar is 4 px wide, and the browser's usual scrollbar is wider. |
+| the page list's scrollbar is 4px wide, narrower than usual, on a narrow screen | The same at 390×844. |
+| the upload card's scrollbar is also 4px wide in a short window | At 1280×420 the upload card scrolls, and its scrollbar is also 4 px wide. |
 
 ---
 

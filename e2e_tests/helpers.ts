@@ -79,6 +79,25 @@ export async function hostPage(
   return { id, fileName, keypass, shareUrl };
 }
 
+/**
+ * Uploads `count` small pages, page-1.html first, and waits for each row.
+ * Quicker than calling hostPage() in a loop: it skips reading the share link.
+ */
+export async function hostPages(page: Page, count: number) {
+  for (let i = 1; i <= count; i += 1) {
+    const fileName = `page-${i}.html`;
+    await page.getByLabel("HTML or Markdown file").setInputFiles({
+      name: fileName,
+      mimeType: "text/html",
+      buffer: Buffer.from(`<h1>${fileName}</h1>`),
+    });
+    await page.locator("#upload-keypass").fill("open sesame");
+    await page.getByRole("button", { name: "Host page" }).click();
+    await expect(pageRow(page, fileName)).toBeVisible();
+  }
+  await expect(page.getByText(`${count} hosted ${count === 1 ? "file" : "files"}`)).toBeVisible();
+}
+
 /** The dashboard row for a hosted file. */
 export function pageRow(page: Page, fileName: string): Locator {
   return page.getByRole("listitem").filter({ hasText: fileName });

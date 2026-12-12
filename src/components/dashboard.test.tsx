@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +36,60 @@ function renderDashboard(pages: PageSummary[] = []) {
   return render(<Dashboard user={USER} pages={pages} />);
 }
 
+/**
+ * jsdom has no matchMedia. This stand-in reports a narrow or wide screen, and
+ * `resize` switches it, telling listeners as a browser would.
+ */
+const screenSize = vi.hoisted(() => {
+  let narrow = false;
+  const listeners = new Set<() => void>();
+  return {
+    set narrow(value: boolean) {
+      narrow = value;
+    },
+    resize(value: boolean) {
+      narrow = value;
+      for (const listener of listeners) listener();
+    },
+    matchMedia: (query: string) => ({
+      get matches() {
+        // Only the dashboard's narrow-screen query is expected.
+        return query === "(max-width: 1023.98px)" && narrow;
+      },
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    }),
+  };
+});
+window.matchMedia = screenSize.matchMedia as unknown as typeof window.matchMedia;
+
+/**
+ * jsdom has no layout, so every element is 0px tall. The dashboard checks
+ * whether the list of pages needs scrolling, so give the list made-up heights:
+ * taller than its box when `listOverflows` is true.
+ */
+const layout = { listOverflows: false };
+const isPageList = (element: Element) => element.getAttribute("aria-label") === "Hosted pages";
+Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return isPageList(this) ? (layout.listOverflows ? 900 : 300) : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return isPageList(this) ? 300 : 0;
+  },
+});
+
+const SECOND_PAGE: PageSummary = {
+  ...PAGE,
+  id: "01890a5d-ac96-774b-bcce-b302099a8057",
+  fileName: "b.html",
+};
+
 function htmlFile(name = "report.html", content = "<h1>Report</h1>") {
   return new File([content], name, { type: "text/html" });
 }
@@ -49,6 +103,8 @@ beforeEach(() => {
   vi.mocked(toast.error).mockReset();
   router.push.mockReset();
   router.refresh.mockReset();
+  screenSize.narrow = false;
+  layout.listOverflows = false;
 });
 
 describe("Dashboard", () => {
@@ -82,6 +138,39 @@ describe("Dashboard", () => {
     expect(screen.getByText("b.html")).toBeInTheDocument();
   });
 
+  it("keeps the upload card outside the list of pages", () => {
+    renderDashboard([
+      PAGE,
+      { ...PAGE, id: "01890a5d-ac96-774b-bcce-b302099a8057", fileName: "b.html" },
+    ]);
+    const list = screen.getByRole("list", { name: "Hosted pages" });
+    const panel = screen.getByTestId("upload-panel");
+
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(panel).getByText("Upload a page")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Host page" })).toBeInTheDocument();
+    expect(list).not.toContainElement(panel);
+    expect(panel).not.toContainElement(list);
+  });
+
+  // jsdom has no layout, so these check the classes that make the layout;
+  // e2e_tests/dashboard.spec.ts checks the real scrolling in a browser.
+  it("scrolls the list of pages instead of the whole page, on every screen size", () => {
+    const { container } = renderDashboard([PAGE]);
+    const root = container.firstElementChild!;
+    const list = screen.getByRole("list", { name: "Hosted pages" });
+
+    // Not lg: variants, so narrow screens get the same fixed layout.
+    expect(root).toHaveClass("h-dvh", "flex-none", "overflow-hidden");
+    expect(list).toHaveClass("overflow-y-auto", "min-h-0");
+  });
+
+  it("gives both scroll areas the slim scrollbar", () => {
+    renderDashboard([PAGE]);
+    expect(screen.getByRole("list", { name: "Hosted pages" })).toHaveClass("scrollbar-slim");
+    expect(screen.getByTestId("upload-panel")).toHaveClass("scrollbar-slim");
+  });
+
   it("signs out and goes to the sign-in page", async () => {
     vi.mocked(authClient.signOut).mockResolvedValue(
       {} as Awaited<ReturnType<typeof authClient.signOut>>,
@@ -93,6 +182,181 @@ describe("Dashboard", () => {
     expect(authClient.signOut).toHaveBeenCalled();
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/sign-in"));
     expect(router.refresh).toHaveBeenCalled();
+  });
+});
+
+describe("Dashboard upload card folding", () => {
+  const formParts = () => [
+    screen.getByLabelText("HTML or Markdown file"),
+    // hidden: true also finds it while folded, to check that it is hidden.
+    screen.getByRole("button", { name: "Host page", hidden: true }),
+    screen.getByText("The file is stored as-is and served only after the keypass matches."),
+  ];
+
+  it("on a wide screen, shows the whole card and its title can't fold it", () => {
+    renderDashboard([PAGE]);
+
+    expect(screen.queryByRole("button", { name: "Upload a page" })).not.toBeInTheDocument();
+    expect(screen.getByText("Upload a page")).toBeVisible();
+    for (const part of formParts()) expect(part).toBeVisible();
+  });
+
+  it("on a narrow screen, starts unfolded, with the title as a toggle, when the page cards fit", () => {
+    screenSize.narrow = true;
+    renderDashboard([PAGE]);
+
+    const toggle = screen.getByRole("button", { name: "Upload a page" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toContainElement(
+      screen.getByRole("button", { name: "Host page" }),
+    );
+    for (const part of formParts()) expect(part).toBeVisible();
+  });
+
+  it("on a narrow screen, folds and unfolds the card when its title is clicked", async () => {
+    screenSize.narrow = true;
+    renderDashboard([PAGE]);
+    const user = userEvent.setup();
+    const toggle = screen.getByRole("button", { name: "Upload a page" });
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toBeVisible();
+    for (const part of formParts()) expect(part).not.toBeVisible();
+    // The list of pages is still there.
+    expect(screen.getByRole("list", { name: "Hosted pages" })).toBeVisible();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const part of formParts()) expect(part).toBeVisible();
+  });
+
+  it("can be folded and unfolded with the keyboard", async () => {
+    screenSize.narrow = true;
+    renderDashboard([PAGE]);
+    const user = userEvent.setup();
+    const toggle = screen.getByRole("button", { name: "Upload a page" });
+
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps what was typed while folded", async () => {
+    screenSize.narrow = true;
+    renderDashboard([PAGE]);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Keypass", { selector: "#upload-keypass" }), "half typed");
+
+    await user.click(screen.getByRole("button", { name: "Upload a page" }));
+    await user.click(screen.getByRole("button", { name: "Upload a page" }));
+
+    expect(screen.getByLabelText("Keypass", { selector: "#upload-keypass" })).toHaveValue(
+      "half typed",
+    );
+  });
+
+  it("shows the whole card again when a folded narrow screen becomes wide", async () => {
+    screenSize.narrow = true;
+    renderDashboard([PAGE]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Upload a page" }));
+    for (const part of formParts()) expect(part).not.toBeVisible();
+
+    act(() => screenSize.resize(false));
+
+    expect(screen.queryByRole("button", { name: "Upload a page" })).not.toBeInTheDocument();
+    for (const part of formParts()) expect(part).toBeVisible();
+  });
+
+  describe("starting folded", () => {
+    const toggle = () => screen.getByRole("button", { name: "Upload a page" });
+
+    it("on a narrow screen, starts folded when the page cards wouldn't fit beside the open card", () => {
+      screenSize.narrow = true;
+      layout.listOverflows = true;
+      renderDashboard([PAGE, SECOND_PAGE]);
+
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      for (const part of formParts()) expect(part).not.toBeVisible();
+      expect(screen.getByRole("list", { name: "Hosted pages" })).toBeVisible();
+    });
+
+    it("on a narrow screen, starts unfolded when there are no pages", () => {
+      screenSize.narrow = true;
+      renderDashboard([]);
+
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      for (const part of formParts()) expect(part).toBeVisible();
+    });
+
+    it("on a wide screen, never folds, even when the list needs scrolling", () => {
+      layout.listOverflows = true;
+      renderDashboard([PAGE, SECOND_PAGE]);
+
+      expect(screen.queryByRole("button", { name: "Upload a page" })).not.toBeInTheDocument();
+      for (const part of formParts()) expect(part).toBeVisible();
+    });
+
+    it("can be unfolded, and stays unfolded when the list changes", async () => {
+      screenSize.narrow = true;
+      layout.listOverflows = true;
+      const { rerender } = renderDashboard([PAGE, SECOND_PAGE]);
+
+      await userEvent.setup().click(toggle());
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+
+      const third = { ...PAGE, id: "0189b7d4-1c2e-7f3a-9d5b-6e8f0a1b2c3d", fileName: "c.html" };
+      rerender(<Dashboard user={USER} pages={[third, PAGE, SECOND_PAGE]} />);
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      for (const part of formParts()) expect(part).toBeVisible();
+    });
+
+    it("doesn't fold the card when an upload makes the list too long", () => {
+      screenSize.narrow = true;
+      const { rerender } = renderDashboard([PAGE]);
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+
+      // The new page no longer fits, but the user is using the form.
+      layout.listOverflows = true;
+      rerender(<Dashboard user={USER} pages={[SECOND_PAGE, PAGE]} />);
+
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      for (const part of formParts()) expect(part).toBeVisible();
+    });
+
+    it("applies the same rule each time a wide screen becomes narrow", () => {
+      layout.listOverflows = true;
+      renderDashboard([PAGE, SECOND_PAGE]);
+
+      act(() => screenSize.resize(true));
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+
+      act(() => screenSize.resize(false));
+      for (const part of formParts()) expect(part).toBeVisible();
+
+      act(() => screenSize.resize(true));
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+
+      // With room for the page cards, it stays open.
+      act(() => screenSize.resize(false));
+      layout.listOverflows = false;
+      act(() => screenSize.resize(true));
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    });
+  });
+
+  it("offers the toggle once a wide screen becomes narrow", () => {
+    renderDashboard([PAGE]);
+    expect(screen.queryByRole("button", { name: "Upload a page" })).not.toBeInTheDocument();
+
+    act(() => screenSize.resize(true));
+
+    expect(screen.getByRole("button", { name: "Upload a page" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 });
 

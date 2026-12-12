@@ -2,7 +2,7 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **230 tests in 8 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **246 tests in 8 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
@@ -12,7 +12,7 @@ The tests follow the order in [unit_test_recommendations.md](./unit_test_recomme
 | 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 14 |
 | 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 8 |
 | | | `src/components/auth-screen.test.tsx` | 12 |
-| | | `src/components/dashboard.test.tsx` | 32 |
+| | | `src/components/dashboard.test.tsx` | 48 |
 | 6 | [Markdown rendering](#6-markdown-rendering) | `src/lib/markdown.test.ts` | 11 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
@@ -24,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -497,7 +497,30 @@ Each of these redirects the visitor (status `307`) to the keypass screen at `/p/
 | shows an empty state when there are no pages ![add/host-markdown-files](./badges/add_host-markdown-files.svg) | With no pages: "Nothing hosted yet." and "Upload an HTML or Markdown file to get a share link." |
 | uses the singular for one page | One page shows "1 hosted file", not "1 hosted files". |
 | lists every page | Two pages show "2 hosted files" and both file names. |
+| keeps the upload card outside the list of pages ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | The page cards are in a list named "Hosted pages". The upload card is in its own panel, and neither one is inside the other. |
+| scrolls the list of pages instead of the whole page, on every screen size ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | The dashboard is exactly one screen tall and doesn't scroll, but the list does, on narrow screens too. jsdom has no layout, so this test checks the CSS classes. The end-to-end tests check the real scrolling. |
+| gives both scroll areas the slim scrollbar ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) | The list and the upload card's panel use the `scrollbar-slim` style, a 4 px scrollbar. |
 | signs out and goes to the sign-in page | "Sign out" signs the user out and goes to `/sign-in`. |
+
+**Upload card folding** ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg)
+
+jsdom has no `matchMedia`, so the tests use a stand-in that reports a narrow or wide screen and can switch between them. jsdom also has no layout, so every element is 0 px tall. The tests give the list of pages made-up heights instead, so that it either fits or needs scrolling.
+
+| Test | What it checks |
+|---|---|
+| on a wide screen, shows the whole card and its title can't fold it | The title "Upload a page" is plain text, not a button, and the description, file field and "Host page" button are shown. |
+| on a narrow screen, starts unfolded, with the title as a toggle, when the page cards fit | The title is a button with `aria-expanded="true"`. Its `aria-controls` points at the part that holds the form. The whole form is shown. |
+| on a narrow screen, folds and unfolds the card when its title is clicked | Clicking the title hides the description and the form, but the title and the list of pages stay visible. Clicking it again shows them. |
+| can be folded and unfolded with the keyboard | With the title focused, Enter folds the card and Space unfolds it. |
+| keeps what was typed while folded | A keypass typed before folding is still there after unfolding. |
+| shows the whole card again when a folded narrow screen becomes wide | If the window becomes wide while the card is folded, the whole form shows again and the title stops being a button. |
+| starting folded: on a narrow screen, starts folded when the page cards wouldn't fit beside the open card | When the list would need scrolling with the card open, the card starts folded and the list is shown. |
+| starting folded: on a narrow screen, starts unfolded when there are no pages | With no pages, the card starts open. |
+| starting folded: on a wide screen, never folds, even when the list needs scrolling | The title isn't a toggle and the whole form is shown. |
+| starting folded: can be unfolded, and stays unfolded when the list changes | A card that started folded opens when its title is clicked, and stays open when a new page is added. |
+| starting folded: doesn't fold the card when an upload makes the list too long | If the card was open and a new page makes the list need scrolling, the card stays open. |
+| starting folded: applies the same rule each time a wide screen becomes narrow | Each time a wide window becomes narrow, the card is folded if the list would need scrolling, and left open if it wouldn't. |
+| offers the toggle once a wide screen becomes narrow | If a wide window becomes narrow, the title becomes a button, expanded. |
 
 **Upload form**
 

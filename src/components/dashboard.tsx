@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronDownIcon,
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
@@ -13,6 +14,7 @@ import {
   startTransition,
   useActionState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
@@ -48,7 +50,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { authClient } from "@/lib/auth-client";
 import { isHostableFileName, type PageSummary } from "@/lib/page-types";
+import { useMediaQuery } from "@/lib/use-media-query";
 import type { CurrentUser } from "@/lib/user";
+
+/** Below Tailwind's lg breakpoint, where the upload card sits above the list. */
+export const NARROW_SCREEN = "(max-width: 1023.98px)";
 
 async function submitUpload(
   previous: ActionState | undefined,
@@ -76,6 +82,27 @@ export function Dashboard({
 }) {
   const router = useRouter();
   const [signingOut, startSignOut] = useTransition();
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // On a narrow screen the upload card sits above the list, so its title can
+  // fold it away to leave the list more room.
+  const narrow = useMediaQuery(NARROW_SCREEN);
+  const [uploadExpanded, setUploadExpanded] = useState(true);
+  // A wide screen always shows the whole card. Unfold it there, so the next
+  // narrow layout is measured with the card open (see below).
+  if (!narrow && !uploadExpanded) setUploadExpanded(true);
+
+  // Whenever the layout becomes narrow (including on first load), start with
+  // the card folded only if, unfolded, it leaves too little room for the page
+  // cards to fit without scrolling. This runs before the browser paints, so
+  // the unfolded card never flashes. Later changes, such as an upload adding a
+  // page, don't fold the card while the user is using it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (narrow && list && list.scrollHeight > list.clientHeight) {
+      setUploadExpanded(false);
+    }
+  }, [narrow]);
 
   function signOut() {
     startSignOut(async () => {
@@ -85,11 +112,15 @@ export function Dashboard({
     });
   }
 
+  // The dashboard fills the viewport and doesn't scroll as a whole: only the
+  // list of pages does, so the header and the upload card stay where they are.
+  // On wide (lg) screens the upload card sits beside the list; on narrow ones
+  // it sits above it and can be collapsed to leave more room for the list.
   return (
-    <div className="relative min-h-full flex-1">
+    <div className="relative h-dvh flex-none overflow-hidden">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(1100px_circle_at_top,oklch(0.84_0.12_85/0.16),transparent_50%)]" />
-      <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6">
-        <header className="flex items-center justify-between gap-4">
+      <div className="relative mx-auto flex h-full w-full max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6 lg:gap-8 lg:py-8">
+        <header className="flex shrink-0 items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="grid size-9 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
               S
@@ -104,10 +135,22 @@ export function Dashboard({
           </Button>
         </header>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-          <UploadCard />
-          <section className="flex flex-col gap-3">
-            <div className="flex items-end justify-between gap-3">
+        <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-6">
+          {/* Scrolls on its own only if the card doesn't fit: on a narrow screen
+              it may take at most 60% of the height. The padding (offset by the
+              negative margin) keeps the card's outline from being clipped. */}
+          <div
+            data-testid="upload-panel"
+            className="scrollbar-slim -m-1 max-h-[60dvh] overflow-y-auto p-1 lg:max-h-full"
+          >
+            <UploadCard
+              foldable={narrow}
+              expanded={uploadExpanded}
+              onToggle={() => setUploadExpanded((current) => !current)}
+            />
+          </div>
+          <section className="flex min-h-0 flex-col gap-3 self-stretch">
+            <div className="flex shrink-0 items-end justify-between gap-3">
               <div>
                 <h1 className="text-lg font-medium tracking-tight">Your pages</h1>
                 <p className="text-sm text-muted-foreground">
@@ -128,7 +171,11 @@ export function Dashboard({
                 </CardContent>
               </Card>
             ) : (
-              <ul className="flex flex-col gap-3">
+              <ul
+                ref={listRef}
+                aria-label="Hosted pages"
+                className="scrollbar-slim -m-1 flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-1"
+              >
                 {pages.map((page) => (
                   <li key={page.id}>
                     <PageRow page={page} />
@@ -143,7 +190,16 @@ export function Dashboard({
   );
 }
 
-function UploadCard() {
+function UploadCard({
+  foldable,
+  expanded,
+  onToggle,
+}: {
+  /** Whether the title folds the card (on narrow screens). */
+  foldable: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const router = useRouter();
   const acknowledged = useRef<ActionState | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -165,6 +221,9 @@ function UploadCard() {
   const [dismissed, setDismissed] = useState<ActionState>();
   const error = state === dismissed ? undefined : state?.error;
 
+  // The form stays mounted while folded, keeping what was typed.
+  const folded = foldable && !expanded;
+
   useEffect(() => {
     if (!state?.ok || acknowledged.current === state) return;
     acknowledged.current = state;
@@ -175,12 +234,30 @@ function UploadCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Upload a page</CardTitle>
-        <CardDescription>
+        <CardTitle>
+          {foldable ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls="upload-card-body"
+              onClick={onToggle}
+              className="-mx-1 flex w-[calc(100%+0.5rem)] items-center justify-between gap-2 rounded-md px-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              Upload a page
+              <ChevronDownIcon
+                aria-hidden
+                className={`size-4 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`}
+              />
+            </button>
+          ) : (
+            "Upload a page"
+          )}
+        </CardTitle>
+        <CardDescription hidden={folded}>
           The file is stored as-is and served only after the keypass matches.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent id="upload-card-body" hidden={folded}>
         <form
           action={action}
           onChange={() => setDismissed(state)}
