@@ -352,6 +352,196 @@ test.describe("sorting", () => {
   });
 });
 
+test.describe("searching", () => {
+  const NO_MATCH = "No file names contain the text typed";
+  const field = (page: Page) => page.getByRole("searchbox", { name: "Search file names" });
+  const cards = (page: Page) =>
+    page.getByRole("list", { name: "Hosted pages" }).getByRole("listitem");
+
+  /** Hosts sales-report.html, then notes.md, then Team-Report.html. */
+  async function hostReports(page: Page) {
+    await hostPage(page, { fileName: "sales-report.html" });
+    await hostPage(page, { fileName: "notes.md", html: "# Notes" });
+    await hostPage(page, { fileName: "Team-Report.html" });
+    await expect(cards(page)).toHaveCount(3);
+  }
+
+  test("shows the search field once there is a page", async ({ page }) => {
+    await expect(field(page)).toHaveCount(0);
+    await hostPage(page, { fileName: "one.html" });
+    await expect(field(page)).toBeVisible();
+    await expect(field(page)).toHaveValue("");
+  });
+
+  test("keeps only the pages whose file name contains the text, until it is cleared", async ({
+    page,
+  }) => {
+    await hostReports(page);
+
+    await field(page).pressSequentially("report");
+    await expect(cards(page)).toHaveText([/Team-Report\.html/, /sales-report\.html/]);
+
+    await field(page).fill(".md");
+    await expect(cards(page)).toHaveText([/notes\.md/]);
+
+    await field(page).clear();
+    await expect(cards(page)).toHaveText([
+      /Team-Report\.html/,
+      /notes\.md/,
+      /sales-report\.html/,
+    ]);
+  });
+
+  test("also finds file names that sound like the text", async ({ page }) => {
+    await hostReports(page);
+    await hostPage(page, { fileName: "phone-list.html" });
+
+    await field(page).pressSequentially("fone");
+    await expect(cards(page)).toHaveText([/phone-list\.html/]);
+
+    await field(page).fill("sails riport");
+    await expect(cards(page)).toHaveText([/sales-report\.html/]);
+
+    await field(page).fill("bone");
+    await expect(page.getByText(NO_MATCH, { exact: true })).toBeVisible();
+  });
+
+  test("puts a bubble around the matched part of each file name", async ({ page }) => {
+    await hostReports(page);
+    const marks = cards(page).locator("mark");
+    await expect(marks).toHaveCount(0);
+
+    await field(page).fill("port");
+    await expect(marks).toHaveText(["port", "port"]);
+    await expect(pageRow(page, "Team-Report.html")).toBeVisible();
+
+    // By sound, the whole word is marked.
+    await field(page).fill("riport");
+    await expect(marks).toHaveText(["Report", "report"]);
+
+    await field(page).clear();
+    await expect(cards(page)).toHaveCount(3);
+    await expect(marks).toHaveCount(0);
+  });
+
+  test("shows a match at the end of a long file name on a narrow screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await hostPage(page, { fileName: `${"long-name-".repeat(8)}budget.html` });
+
+    await field(page).fill("budget");
+
+    const mark = cards(page).locator("mark");
+    await expect(mark).toHaveText("budget");
+    await expect(mark).toBeInViewport({ ratio: 1 });
+  });
+
+  test("shows a message when no file name contains the text", async ({ page }) => {
+    await hostReports(page);
+
+    await field(page).pressSequentially("budget");
+    await expect(page.getByText(NO_MATCH, { exact: true })).toBeVisible();
+    await expect(cards(page)).toHaveCount(0);
+
+    // Correcting the text brings the matching page back.
+    await field(page).fill("notes");
+    await expect(cards(page)).toHaveText([/notes\.md/]);
+    await expect(page.getByText(NO_MATCH)).toHaveCount(0);
+  });
+
+  test("waits until 500 ms after the last character", async ({ page }) => {
+    await hostReports(page);
+    // Control the browser's clock, so the check doesn't depend on test speed.
+    await page.clock.install();
+    await page.reload();
+    await expect(cards(page)).toHaveCount(3);
+    await page.clock.pauseAt(Date.now() + 60_000);
+
+    await field(page).press("n");
+    await page.clock.runFor(400);
+    await field(page).press("o");
+    await page.clock.runFor(450);
+    // 850 ms after the first character, but only 450 ms after the last.
+    await expect(field(page)).toHaveValue("no");
+    expect(await cards(page).count()).toBe(3);
+
+    await page.clock.runFor(50);
+    await expect(cards(page)).toHaveText([/notes\.md/]);
+  });
+
+  test("works together with sorting, uploading and removing", async ({ page }) => {
+    await hostReports(page);
+    await field(page).fill("report");
+    await expect(cards(page)).toHaveCount(2);
+
+    await page.getByLabel("Sort by").selectOption({ label: "File name" });
+    await page.getByLabel("Order", { exact: true }).selectOption({ label: "Ascending (A–Z)" });
+    await expect(cards(page)).toHaveText([/sales-report\.html/, /Team-Report\.html/]);
+
+    // A new page that matches joins the results, in order.
+    await hostPage(page, { fileName: "staff-report.html" });
+    await expect(cards(page)).toHaveText([
+      /sales-report\.html/,
+      /staff-report\.html/,
+      /Team-Report\.html/,
+    ]);
+
+    // The buttons act on the card they are shown on.
+    await pageRow(page, "staff-report.html").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await expect(cards(page)).toHaveText([/sales-report\.html/, /Team-Report\.html/]);
+
+    await field(page).clear();
+    await expect(cards(page)).toHaveText([
+      /notes\.md/,
+      /sales-report\.html/,
+      /Team-Report\.html/,
+    ]);
+  });
+
+  test("starts with an empty search after a reload", async ({ page }) => {
+    await hostReports(page);
+    await field(page).fill("notes");
+    await expect(cards(page)).toHaveCount(1);
+
+    await page.reload();
+
+    await expect(cards(page)).toHaveCount(3);
+    await expect(field(page)).toHaveValue("");
+  });
+
+  test("the search field stays put while the page cards scroll", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await hostPages(page, 5);
+    const list = page.getByRole("list", { name: "Hosted pages" });
+    const before = await field(page).boundingBox();
+
+    await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await field(page).boundingBox()).toEqual(before);
+
+    // The results start from the top.
+    await field(page).fill("page");
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+    await expect(cards(page)).toHaveCount(5);
+  });
+
+  test("works on a narrow screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await hostReports(page);
+
+    await expect(field(page)).toBeInViewport({ ratio: 1 });
+    await field(page).fill("notes");
+    await expect(cards(page)).toHaveText([/notes\.md/]);
+    await field(page).fill("budget");
+    await expect(page.getByText(NO_MATCH, { exact: true })).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      ),
+    ).toBe(false);
+  });
+});
+
 test.describe("privacy between users", () => {
   test("users only see their own pages", async ({ page, browser }) => {
     await hostPage(page, { fileName: "private-to-alice.html" });

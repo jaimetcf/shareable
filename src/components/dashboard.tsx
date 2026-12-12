@@ -7,10 +7,12 @@ import {
   EyeOffIcon,
   FileCode2Icon,
   LinkIcon,
+  SearchIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
+  Fragment,
   startTransition,
   useActionState,
   useEffect,
@@ -50,6 +52,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { authClient } from "@/lib/auth-client";
 import { isHostableFileName, type PageSummary } from "@/lib/page-types";
+import { findMatches, searchPages } from "@/lib/search-pages";
 import { sortPages, type SortKey, type SortOrder } from "@/lib/sort-pages";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useSortPreference } from "@/lib/use-sort-preference";
@@ -57,6 +60,9 @@ import type { CurrentUser } from "@/lib/user";
 
 /** Below Tailwind's lg breakpoint, where the upload card sits above the list. */
 export const NARROW_SCREEN = "(max-width: 1023.98px)";
+
+/** How long the user must stop typing before the search runs. */
+export const SEARCH_DELAY_MS = 500;
 
 async function submitUpload(
   previous: ActionState | undefined,
@@ -90,7 +96,22 @@ export function Dashboard({
   // new order shows at once. The choice is remembered in this browser, so it
   // stays after uploads, removals and reloads.
   const [{ key: sortKey, order: sortOrder }, setSort] = useSortPreference();
-  const sortedPages = sortPages(pages, sortKey, sortOrder);
+
+  // What is in the search field, and the text the list is filtered by. The
+  // second follows the first once the user has stopped typing for a moment.
+  const [searchText, setSearchText] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  useEffect(() => {
+    if (searchText === appliedSearch) return;
+    const timer = setTimeout(() => {
+      setAppliedSearch(searchText);
+      // Show the start of the newly filtered list.
+      if (listRef.current) listRef.current.scrollTop = 0;
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, appliedSearch]);
+
+  const shownPages = sortPages(searchPages(pages, appliedSearch), sortKey, sortOrder);
 
   function changeSort(key: SortKey, order: SortOrder) {
     setSort({ key, order });
@@ -178,6 +199,23 @@ export function Dashboard({
                 <SortControls sortKey={sortKey} sortOrder={sortOrder} onChange={changeSort} />
               ) : null}
             </div>
+            {pages.length > 0 ? (
+              <div className="relative shrink-0">
+                <SearchIcon
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  aria-label="Search file names"
+                  placeholder="Search file names"
+                  autoComplete="off"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  className="pl-8"
+                />
+              </div>
+            ) : null}
             {pages.length === 0 ? (
               <Card className="border-dashed">
                 <CardContent className="flex flex-col items-start gap-2 py-8">
@@ -188,15 +226,23 @@ export function Dashboard({
                   </p>
                 </CardContent>
               </Card>
+            ) : shownPages.length === 0 ? (
+              <Card className="border-dashed">
+                <CardContent className="py-4">
+                  <p role="status" className="text-sm text-muted-foreground">
+                    No file names contain the text typed
+                  </p>
+                </CardContent>
+              </Card>
             ) : (
               <ul
                 ref={listRef}
                 aria-label="Hosted pages"
                 className="scrollbar-slim -m-1 flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-1"
               >
-                {sortedPages.map((page) => (
+                {shownPages.map((page) => (
                   <li key={page.id}>
-                    <PageRow page={page} />
+                    <PageRow page={page} search={appliedSearch} />
                   </li>
                 ))}
               </ul>
@@ -375,7 +421,29 @@ function UploadCard({
   );
 }
 
-function PageRow({ page }: { page: PageSummary }) {
+/** A page's file name, with a bubble around each part that matches the search. */
+function FileNameTitle({ fileName, search }: { fileName: string; search: string }) {
+  const matches = findMatches(fileName, search);
+  // Normally a long name is cut off. With matches it wraps, so all of them show.
+  if (matches.length === 0) {
+    return <CardTitle className="truncate font-mono text-sm">{fileName}</CardTitle>;
+  }
+  return (
+    <CardTitle className="font-mono text-sm break-all">
+      {matches.map(({ start, end }, index) => (
+        <Fragment key={start}>
+          {fileName.slice(matches[index - 1]?.end ?? 0, start)}
+          <mark className="rounded-full border border-primary bg-primary/20 box-decoration-clone px-1.5 py-px text-foreground">
+            {fileName.slice(start, end)}
+          </mark>
+        </Fragment>
+      ))}
+      {fileName.slice(matches[matches.length - 1].end)}
+    </CardTitle>
+  );
+}
+
+function PageRow({ page, search }: { page: PageSummary; search: string }) {
   const router = useRouter();
   const [visible, setVisible] = useState(false);
   const [nextKeypass, setNextKeypass] = useState("");
@@ -418,7 +486,7 @@ function PageRow({ page }: { page: PageSummary }) {
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle className="truncate font-mono text-sm">{page.fileName}</CardTitle>
+        <FileNameTitle fileName={page.fileName} search={search} />
         <CardDescription>Added {page.createdLabel}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">

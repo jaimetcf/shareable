@@ -6,12 +6,12 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **74 tests in 6 files**.
+They use [Playwright](https://playwright.dev/). There are **85 tests in 6 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 12 |
-| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 37 |
+| [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 48 |
 | [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 | [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
@@ -24,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -215,6 +215,24 @@ With two or more pages, a "Sort pages" group appears next to "Your pages". It ha
 | another browser starts with the newest page first | The same account, signed in from a separate browser with nothing saved, starts with "Date added" and descending. The first browser keeps its own choice after a reload. |
 | sorting starts the list from the top | With 5 pages and the list scrolled to the end, changing the sort scrolls the list back to the top. |
 | works on a narrow screen | At 390×844 the sort controls fit on screen and sort the cards, and the window still doesn't scroll. |
+
+### Searching ![add/search-page-cards](./badges/add_search-page-cards.svg)
+
+With at least one page, a "Search file names" field appears above the page cards. 500 ms after the last character typed, only the pages whose file name contains the text, or words that sound like it in English (`fone` finds `phone-list.html`), stay in the list, with a bubble around each matched part of the name. Upper and lower case, accents, and spaces around the text don't matter. If there are none, "No file names contain the text typed" is shown instead. Clearing the field brings every page back. The search isn't remembered after a reload.
+
+| Test | What it checks |
+|---|---|
+| shows the search field once there is a page | With no pages there is no field. After the first upload it's there, and empty. |
+| keeps only the pages whose file name contains the text, until it is cleared | `report` keeps `Team-Report.html` and `sales-report.html`, and `.md` keeps `notes.md`. Clearing the field lists all three. |
+| also finds file names that sound like the text | `fone` finds `phone-list.html`, and `sails riport` finds `sales-report.html`. `bone` sounds different and shows the message. |
+| puts a bubble around the matched part of each file name | `port` is marked in both report names. `riport` marks the whole word `report`. Clearing the field removes the bubbles. |
+| shows a match at the end of a long file name on a narrow screen | At 390×844 a long name wraps instead of being cut off, so the bubble around `budget` at its end is fully visible. |
+| shows a message when no file name contains the text | `budget` shows the message and no cards. Changing the text to `notes` removes the message and shows `notes.md`. |
+| waits until 500 ms after the last character | With the browser's clock under the test's control, nothing is filtered 450 ms after the last character (850 ms after the first). 50 ms later the list is. |
+| works together with sorting, uploading and removing | The results can be sorted. A new page that matches joins them in order, and removing it takes away only that page. Clearing the field keeps the chosen order. |
+| starts with an empty search after a reload | After a reload the field is empty and every page is listed. |
+| the search field stays put while the page cards scroll | With 5 pages at 1280×720, scrolling the list doesn't move the field. Searching scrolls the list back to the top. |
+| works on a narrow screen | At 390×844 the field and the message fit on screen, and the window still doesn't scroll. |
 
 ### Privacy between users
 

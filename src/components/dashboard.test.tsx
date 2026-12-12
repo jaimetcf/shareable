@@ -1,6 +1,6 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 
@@ -431,6 +431,206 @@ describe("Dashboard sorting", () => {
     )[0];
     expect(within(first).getByText("apple.html")).toBeInTheDocument();
     expect(within(first).getByText("Added Mar 2, 2026, 9:00 AM UTC")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard search", () => {
+  const NO_MATCH = "No file names contain the text typed";
+  // Added in this order: sales-report, then notes, then team-report.
+  const SEARCH_PAGES: PageSummary[] = ["sales-report.html", "notes.md", "team-report.html"].map(
+    (fileName, index) => ({
+      ...PAGE,
+      id: `0189b7d4-1c2e-7f3a-9d5b-00000000000${index + 1}`,
+      fileName,
+      createdAt: `2026-03-0${index + 1}T09:00:00.000Z`,
+    }),
+  );
+  const ALL = ["team-report.html", "notes.md", "sales-report.html"];
+
+  const field = () => screen.getByRole("searchbox", { name: "Search file names" });
+  const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const titles = () =>
+    screen
+      .queryAllByRole("listitem")
+      .map((item) => item.querySelector('[data-slot="card-title"]')!);
+  /** The file names, top to bottom; empty when there is no list. */
+  const shown = () => titles().map((title) => title.textContent);
+  /** The marked parts of each file name, top to bottom. */
+  const marks = () =>
+    titles().map((title) => [...title.querySelectorAll("mark")].map((mark) => mark.textContent));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("has no search field when there are no pages", () => {
+    renderDashboard();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+  });
+
+  it("starts with an empty field and every page listed", () => {
+    renderDashboard(SEARCH_PAGES);
+    expect(field()).toHaveValue("");
+    wait(1000);
+    expect(shown()).toEqual(ALL);
+  });
+
+  it("searches 500 ms after the last character, not before", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("notes");
+    expect(field()).toHaveValue("notes");
+
+    wait(499);
+    expect(shown()).toEqual(ALL);
+    wait(1);
+    expect(shown()).toEqual(["notes.md"]);
+  });
+
+  it("starts the 500 ms again with every character", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("n");
+    wait(400);
+    type("no");
+    wait(400);
+    type("not");
+    wait(499);
+    expect(shown()).toEqual(ALL);
+    wait(1);
+    expect(shown()).toEqual(["notes.md"]);
+  });
+
+  it("keeps the current results while the next text is being typed", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("notes");
+    wait(500);
+    type("report");
+    wait(499);
+    expect(shown()).toEqual(["notes.md"]);
+    wait(1);
+    expect(shown()).toEqual(["team-report.html", "sales-report.html"]);
+  });
+
+  it("shows a message instead of the list when no file name contains the text", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("budget");
+    wait(499);
+    expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+    wait(1);
+    expect(screen.getByRole("status")).toHaveTextContent(new RegExp(`^${NO_MATCH}$`));
+    expect(screen.queryByRole("list", { name: "Hosted pages" })).not.toBeInTheDocument();
+    // The field stays, so the user can correct the text.
+    expect(field()).toHaveValue("budget");
+  });
+
+  it("also finds file names that sound like the text, after the same wait", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("riport");
+    wait(499);
+    expect(shown()).toEqual(ALL);
+    wait(1);
+    expect(shown()).toEqual(["team-report.html", "sales-report.html"]);
+    expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+  });
+
+  it("marks the matched text in each file name, once the search has run", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("port");
+    wait(499);
+    expect(marks()).toEqual([[], [], []]);
+    wait(1);
+    expect(marks()).toEqual([["port"], ["port"]]);
+    // The names themselves are unchanged.
+    expect(shown()).toEqual(["team-report.html", "sales-report.html"]);
+
+    type("");
+    wait(500);
+    expect(marks()).toEqual([[], [], []]);
+  });
+
+  it("marks the word that sounds like the text", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("riport");
+    wait(500);
+    expect(marks()).toEqual([["report"], ["report"]]);
+  });
+
+  it("cuts off long file names, except while they have marks to show", () => {
+    renderDashboard([PAGE]);
+    expect(titles()[0]).toHaveClass("truncate");
+    type("report");
+    wait(500);
+    expect(titles()[0]).not.toHaveClass("truncate");
+  });
+
+  it("lists every page again once the field is cleared", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("budget");
+    wait(500);
+    type("");
+    wait(500);
+    expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+    expect(shown()).toEqual(ALL);
+  });
+
+  it("also works with a single page", () => {
+    renderDashboard([PAGE]);
+    type("zzz");
+    wait(500);
+    expect(screen.getByText(NO_MATCH)).toBeInTheDocument();
+    type("report");
+    wait(500);
+    expect(shown()).toEqual(["report.html"]);
+  });
+
+  it("sorts the pages found", () => {
+    renderDashboard(SEARCH_PAGES);
+    type("report");
+    wait(500);
+    fireEvent.change(screen.getByLabelText("Order"), { target: { value: "asc" } });
+    expect(shown()).toEqual(["sales-report.html", "team-report.html"]);
+    expect(field()).toHaveValue("report");
+  });
+
+  it("keeps searching when the list refreshes", () => {
+    const { rerender } = renderDashboard(SEARCH_PAGES);
+    type("report");
+    wait(500);
+    const added = ["new-report.html", "other.html"].map((fileName, index) => ({
+      ...PAGE,
+      id: `0189b7d4-1c2e-7f3a-9d5b-00000000001${index}`,
+      fileName,
+      createdAt: "2026-03-09T09:00:00.000Z",
+    }));
+    rerender(<Dashboard user={USER} pages={[...SEARCH_PAGES, ...added]} />);
+    expect(shown()).toEqual(["new-report.html", "team-report.html", "sales-report.html"]);
+  });
+
+  it("shows the message when the last page found is removed", () => {
+    const { rerender } = renderDashboard(SEARCH_PAGES);
+    type("notes");
+    wait(500);
+    rerender(
+      <Dashboard user={USER} pages={SEARCH_PAGES.filter((p) => p.fileName !== "notes.md")} />,
+    );
+    expect(screen.getByText(NO_MATCH)).toBeInTheDocument();
+  });
+
+  it("goes back to the top of the list when the search runs, and only then", () => {
+    renderDashboard(SEARCH_PAGES);
+    const list = screen.getByRole("list", { name: "Hosted pages" });
+    list.scrollTop = 120;
+    wait(1000);
+    expect(list.scrollTop).toBe(120);
+    type("report");
+    wait(499);
+    expect(list.scrollTop).toBe(120);
+    wait(1);
+    expect(list.scrollTop).toBe(0);
   });
 });
 

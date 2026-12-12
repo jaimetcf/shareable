@@ -2,7 +2,7 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **290 tests in 9 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **385 tests in 11 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
@@ -12,9 +12,11 @@ The tests follow the order in [unit_test_recommendations.md](./unit_test_recomme
 | 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 14 |
 | 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 8 |
 | | | `src/components/auth-screen.test.tsx` | 12 |
-| | | `src/components/dashboard.test.tsx` | 67 |
+| | | `src/components/dashboard.test.tsx` | 83 |
 | 6 | [Markdown rendering](#6-markdown-rendering) | `src/lib/markdown.test.ts` | 11 |
 | 7 | [Sorting pages](#7-sorting-pages) | `src/lib/sort-pages.test.ts` | 24 |
+| 8 | [Searching pages](#8-searching-pages) | `src/lib/search-pages.test.ts` | 47 |
+| | | `src/lib/phonetic.test.ts` | 32 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
 
@@ -25,7 +27,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -61,7 +63,7 @@ Run these commands from the project root.
 
 | Command | What it runs |
 |---|---|
-| `npx vitest run --project server` | Areas 1 to 4 and 6 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering) |
+| `npx vitest run --project server` | Areas 1 to 4 and 6 to 8 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering, sorting, searching) |
 | `npx vitest run --project components` | Area 5 (client components) |
 
 ### One test file
@@ -77,6 +79,8 @@ Run these commands from the project root.
 | 5. Dashboard | `npx vitest run src/components/dashboard.test.tsx` |
 | 6. Markdown rendering | `npx vitest run src/lib/markdown.test.ts` |
 | 7. Sorting pages | `npx vitest run src/lib/sort-pages.test.ts` |
+| 8. Searching pages | `npx vitest run src/lib/search-pages.test.ts` |
+| 8. Comparing words by sound | `npx vitest run src/lib/phonetic.test.ts` |
 
 Keep the quotes around the Route Handler path: some shells treat `[id]` as a pattern.
 
@@ -531,6 +535,29 @@ The tests use three pages added in this order: `banana.html`, `apple.html`, `che
 | remembering the choice: still sorts when the browser won't save the choice | If the browser refuses to save, as in some private-browsing modes, sorting still works; nothing is saved. |
 | keeps each card's own details with it when reordered | After sorting, the first card shows `apple.html` with its own "Added" date. |
 
+**Search** ![add/search-page-cards](./badges/add_search-page-cards.svg)
+
+The tests use three pages added in this order: `sales-report.html`, `notes.md`, `team-report.html`. Which file names match is tested in [8. Searching pages](#8-searching-pages); these tests check the field, the 500 ms wait and the list. They use a fake clock, so the wait is checked to the millisecond.
+
+| Test | What it checks |
+|---|---|
+| has no search field when there are no pages | With no pages there is neither a search field nor the "no match" message. |
+| starts with an empty field and every page listed | Nothing is filtered until the user types. |
+| searches 500 ms after the last character, not before | After 499 ms every page is still listed. After 500 ms only `notes.md` is. |
+| starts the 500 ms again with every character | Typing with 400 ms pauses doesn't search. The search runs 500 ms after the last character. |
+| keeps the current results while the next text is being typed | The earlier results stay until the new search runs. |
+| shows a message instead of the list when no file name contains the text | After 500 ms "No file names contain the text typed" replaces the list, and the field keeps its text. |
+| also finds file names that sound like the text, after the same wait | 500 ms after typing `riport`, both report pages are listed, without the message. |
+| marks the matched text in each file name, once the search has run | After 500 ms, `port` is marked in both report names, which otherwise read the same. Clearing the search removes the marks. |
+| marks the word that sounds like the text | `riport` marks `report`. |
+| cuts off long file names, except while they have marks to show | A long name is cut off as usual, but wraps while it has a mark, so the mark is never hidden. |
+| lists every page again once the field is cleared | 500 ms after clearing the field, every page is back and the message is gone. |
+| also works with a single page | One page can be filtered out and found again. |
+| sorts the pages found | Changing the order sorts the results and keeps the search. |
+| keeps searching when the list refreshes | After a refresh, a new page is listed only if its name contains the text. |
+| shows the message when the last page found is removed | Other pages exist, but none match, so the message is shown. |
+| goes back to the top of the list when the search runs, and only then | The list keeps its scroll position until the search runs, then starts from the top. |
+
 **Upload card folding** ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg)
 
 jsdom has no `matchMedia`, so the tests use a stand-in that reports a narrow or wide screen and can switch between them. jsdom also has no layout, so every element is 0 px tall. The tests give the list of pages made-up heights instead, so that it either fits or needs scrolling.
@@ -677,6 +704,64 @@ Blocking scripts is the browser's job, through the sandbox header. The end-to-en
 | gives the default, newest first, for an unknown order | So does an order the app doesn't know. |
 | gives the default, newest first, for a missing order | So does a choice without an order. |
 | gives the default, newest first, for values of the wrong type | So do numbers or booleans instead of text. |
+
+---
+
+## 8. Searching pages
+
+![add/search-page-cards](./badges/add_search-page-cards.svg) (every test in this section)
+
+**File:** `src/lib/search-pages.test.ts`
+**Tests:** `src/lib/search-pages.ts`, which keeps the pages whose file name contains the text typed in the dashboard's search field, or words that sound like it.
+**Setup:** no database and no mocks.
+
+| Test | What it checks |
+|---|---|
+| finds text at the start of the file name | `note` finds `notes.md`. |
+| finds text at the middle of the file name | `port` finds `sales-report.html` and `Report 2026.html`. |
+| finds text at the end, including the extension of the file name | `.md` finds `notes.md`. |
+| finds text at the whole name of the file name | `index.htm` finds `index.htm`. |
+| finds nothing when no file name contains the text | `budget` gives an empty list. |
+| needs the characters together and in order | `report sales` and `nts` find nothing. |
+| ignores upper and lower case, both ways | `REPORT` finds `sales-report.html`, and `readme` finds `README.MD`. |
+| ignores accents, both ways | `relatorio` finds `relatório.html`, and `relatório` finds `relatorio.html`. |
+| matches accented names however the accents are stored | A name with its accents stored as separate characters, as macOS does, is found too. |
+| ignores spaces around the text | `  notes ` finds `notes.md`, and `report 2026` finds `Report 2026.html`. |
+| keeps every page with no text | An empty search filters nothing. |
+| keeps every page with only spaces | So does a search with only spaces. |
+| treats special characters as plain text | `a+b (1)` finds exactly that, and `.*` isn't a pattern. |
+| looks only at the file name | The keypass and the date aren't searched. |
+| keeps every page with the same matching name | Two pages called `a.html` are both found. |
+| by sound: (text) finds (file name) (7 tests) | `fone` finds `phone-list.html`, `phone` finds `fone-list.html`, `nolej` finds `Knowledge Base.md`, `kustomer` finds `big_customer.html`, `riport` finds `TeamReport.html`, `ifone` finds `iPhone.html` and `rilatorio` finds `Relatório.html`. |
+| by sound: finds both the same text and the same sound, in the order given | `phone` finds `fone.html` and `phone.html`. |
+| by sound: needs several words together and in order | `sails riport` finds `sales-report.html`, but not `report-sales.html` or `sales-team-report.html`. |
+| by sound: compares numbers and the extension as they are | `fone 2026` doesn't find `phone-2025.html`, and `fone-2026.md` finds only the `.md` file. `hotmail` doesn't match `html`. |
+| by sound: finds a longer word from its start once enough is typed | `fonet` finds `phonetic.html`, but `fone` doesn't find `finance.html`. |
+| by sound: doesn't compare very short words by sound | `no` doesn't find `new.html` or `knee.html`. |
+| by sound: doesn't find words that sound different | `data` doesn't find `todo.html` or `date.html`, and `fone` doesn't find `bone.html`. |
+| leaves the original list as it was, and handles an empty one | The input array isn't changed, and no pages gives no pages. |
+
+### Finding the matched parts of a file name
+
+Also in `src/lib/search-pages.test.ts`. `findMatches` gives the parts of a file name that the dashboard puts a bubble around. Below, [brackets] show those parts.
+
+| Test | What it checks |
+|---|---|
+| marks (what) (14 tests) | Text matches mark only the text typed, every time it occurs: `sales-re[port].html`, `[report]-old-[report].md`. Sound matches mark the whole word: `fone` gives `[phone]-list.html`. Several words are one match: `sails riport` gives `my-[sales-report].md`. Also covers capitals, the extension, joined words (`Team[Report].html`), numbers, accents and emoji. |
+| includes accents that are stored separately | With accents stored as separate characters, as macOS does, the accent stays inside the mark. |
+| marks nothing with (text) (3 tests) | No text, only spaces, and text that isn't found give no marks. |
+
+### Comparing words by sound
+
+**File:** `src/lib/phonetic.test.ts`
+**Tests:** `src/lib/phonetic.ts`, which turns a word into a key for how it sounds in English. Words with the same key count as sounding alike.
+
+| Test | What it checks |
+|---|---|
+| gives (word) and (word) the same key (20 tests) | phone/fone, photo/foto, night/nite, knowledge/nolej, write/rite, quick/kwik, schedule/skedule, customer/kustomer, invoice/invoise, budget/bujet, report/riport, sales/sails, calendar/calender, success/sukses, station/stashun, technique/teknik, table/tabel, coffee/coffy, address/adress, john/jon. |
+| gives (word) and (word) different keys (7 tests) | data/todo, data/date, report/repeat, notes/nodes, phone/bone, sales/shells, budget/bucket. |
+| has no key for (text) (4 tests) | Abbreviations without vowels (`html`), numbers, other alphabets and empty text can't be compared by sound. |
+| counts the consonant sounds, not the letters | `phone` has 2 and `know` has 1. |
 
 ## Not covered by unit tests
 
