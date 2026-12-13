@@ -2,7 +2,7 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **385 tests in 11 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **392 tests in 12 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
@@ -17,6 +17,7 @@ The tests follow the order in [unit_test_recommendations.md](./unit_test_recomme
 | 7 | [Sorting pages](#7-sorting-pages) | `src/lib/sort-pages.test.ts` | 24 |
 | 8 | [Searching pages](#8-searching-pages) | `src/lib/search-pages.test.ts` | 47 |
 | | | `src/lib/phonetic.test.ts` | 32 |
+| 9 | [Auth checks](#9-auth-checks) | `src/lib/auth-guard.test.ts` | 7 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
 
@@ -27,7 +28,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -63,7 +64,7 @@ Run these commands from the project root.
 
 | Command | What it runs |
 |---|---|
-| `npx vitest run --project server` | Areas 1 to 4 and 6 to 8 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering, sorting, searching) |
+| `npx vitest run --project server` | Areas 1 to 4 and 6 to 9 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering, sorting, searching, auth checks) |
 | `npx vitest run --project components` | Area 5 (client components) |
 
 ### One test file
@@ -81,6 +82,7 @@ Run these commands from the project root.
 | 7. Sorting pages | `npx vitest run src/lib/sort-pages.test.ts` |
 | 8. Searching pages | `npx vitest run src/lib/search-pages.test.ts` |
 | 8. Comparing words by sound | `npx vitest run src/lib/phonetic.test.ts` |
+| 9. Auth checks | `npx vitest run src/lib/auth-guard.test.ts` |
 
 Keep the quotes around the Route Handler path: some shells treat `[id]` as a pattern.
 
@@ -331,7 +333,7 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 
 **File:** `src/app/actions/pages.test.ts`
 **Tests:** `src/app/actions/pages.ts`, the server functions the forms call: upload, delete, change keypass, and unlock.
-**Setup:** the in-memory PGlite database with users `alice` and `bob`. Alice is signed in unless a test says otherwise. `getCurrentUser`, `cookies()`, `redirect()` and `revalidatePath()` are replaced with test versions.
+**Setup:** the in-memory PGlite database with users `alice` and `bob`. Alice is signed in unless a test says otherwise. `getCurrentUser`, `cookies()`, `redirect()` and `revalidatePath()` are replaced with test versions. The auth check itself (`requireUser`) is the real one.
 
 ### `uploadPage`: hosts a new page
 
@@ -762,6 +764,25 @@ Also in `src/lib/search-pages.test.ts`. `findMatches` gives the parts of a file 
 | gives (word) and (word) different keys (7 tests) | data/todo, data/date, report/repeat, notes/nodes, phone/bone, sales/shells, budget/bucket. |
 | has no key for (text) (4 tests) | Abbreviations without vowels (`html`), numbers, other alphabets and empty text can't be compared by sound. |
 | counts the consonant sounds, not the letters | `phone` has 2 and `know` has 1. |
+
+---
+
+## 9. Auth checks
+
+![refactor/auth-checks](./badges/refactor_auth-checks.svg) (every test in this section)
+
+**File:** `src/lib/auth-guard.test.ts`
+**Tests:** `src/lib/auth-guard.ts`, the checks that every page and Server Action that depends on who is signed in calls first.
+**Setup:** no database. `getCurrentUser` and `redirect()` are replaced with test versions.
+
+| Test | What it checks |
+|---|---|
+| `requireUser`: returns the signed-in user | The caller gets the user's ID, name and email. |
+| `requireUser`: redirects to sign-in when not signed in | Goes to `/sign-in`. |
+| `requireUser`: checks the session again on every call | An earlier success isn't remembered once the session has ended. |
+| `requireSignedOut`: lets signed-out visitors through | Nothing happens, so the sign-in or sign-up page is shown. |
+| `requireSignedOut`: redirects signed-in users to the dashboard | Goes to `/`. |
+| when the session can't be read: (guard) fails instead of letting anyone through (2 tests) | If reading the session fails, such as when the database is down, both checks fail with that error. |
 
 ## Not covered by unit tests
 

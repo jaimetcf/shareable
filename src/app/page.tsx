@@ -1,10 +1,9 @@
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { Dashboard } from "@/components/dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { requireUser } from "@/lib/auth-guard";
 import { listPages } from "@/lib/pages";
-import { getCurrentUser } from "@/lib/session";
 
 export default function HomePage() {
   return (
@@ -15,8 +14,7 @@ export default function HomePage() {
 }
 
 async function HomeContent() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/sign-in");
+  const user = await requireUser();
   const pages = await listPages(user.id);
   return <Dashboard user={user} pages={pages} />;
 }

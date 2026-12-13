@@ -6,11 +6,11 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **85 tests in 6 files**.
+They use [Playwright](https://playwright.dev/). There are **86 tests in 6 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
-| [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 12 |
+| [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 13 |
 | [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 48 |
 | [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
@@ -24,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -134,6 +134,7 @@ The unit tests are separate: `npm run test:run` runs Vitest and doesn't touch th
 | clears the sign-in error when the user edits a field ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | After a failed sign-in, typing in the password field removes the error. |
 | shows an error for an unknown email | An email with no account shows an error and stays on `/sign-in`. |
 | sends signed-in users away from the sign-in and sign-up pages | A signed-in user opening `/sign-in` or `/sign-up` is sent to `/`. |
+| an open dashboard can't change anything once the session is gone ![refactor/auth-checks](./badges/refactor_auth-checks.svg) | With the dashboard open, the session cookie is deleted. Removing a page then goes to `/sign-in`, and after signing in again the page is still there. |
 | keeps the session in an httpOnly cookie | The session cookie exists and page scripts can't read it. |
 
 ### Rate limiting

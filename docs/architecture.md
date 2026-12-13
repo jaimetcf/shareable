@@ -38,6 +38,7 @@ flowchart TB
         end
 
         subgraph Lib["Server libraries (src/lib)"]
+            Guard["auth-guard.ts<br/>requireUser(),<br/>requireSignedOut()"]
             Session["session.ts<br/>getCurrentUser()"]
             AuthLib["auth.ts<br/>getAuth() — better-auth"]
             Pages["pages.ts<br/>validation + page queries"]
@@ -71,19 +72,20 @@ flowchart TB
     Dashboard --> SortPref
     SortPref --> Storage
 
-    HomePage --> Session
-    SignPages --> Session
+    HomePage -- "requireUser" --> Guard
+    SignPages -- "requireSignedOut" --> Guard
     HomePage --> Pages
     LockedPage --> Pages
     LockedPage --> Access
     ViewRoute --> Pages
     ViewRoute --> Access
     ViewRoute --> Markdown
-    Actions --> Session
+    Actions -- "requireUser" --> Guard
     Actions --> Pages
     Actions --> Access
     Actions --> Db
 
+    Guard --> Session
     Session --> AuthLib
     AuthRoute --> AuthLib
     AuthLib -- "drizzle adapter" --> Db
@@ -102,11 +104,11 @@ flowchart TB
 
 | Layer | Files | Role |
 |---|---|---|
-| **Routes (Server Components)** | `src/app/page.tsx`, `sign-in/page.tsx`, `sign-up/page.tsx`, `p/[id]/page.tsx`, `layout.tsx`, `not-found.tsx` | Render on the server. They read the session or the page record, redirect when needed, and pass data to client components. Dynamic content is wrapped in `<Suspense>` with skeleton fallbacks (needed because `cacheComponents` is enabled). |
+| **Routes (Server Components)** | `src/app/page.tsx`, `sign-in/page.tsx`, `sign-up/page.tsx`, `p/[id]/page.tsx`, `layout.tsx`, `not-found.tsx` | Render on the server. They check who is signed in (through `auth-guard.ts`) or read the page record, redirect when needed, and pass data to client components. Dynamic content is wrapped in `<Suspense>` with skeleton fallbacks (needed because `cacheComponents` is enabled). |
 | **Route Handlers** | `src/app/api/auth/[...all]/route.ts`, `src/app/p/[id]/view/route.ts` | Plain HTTP endpoints. One forwards every auth request to better-auth. The other returns a stored page (HTML as-is, Markdown rendered) as a raw response once the access cookie checks out. |
-| **Server Actions** | `src/app/actions/pages.ts` | All writes go through these: upload, delete, change keypass, unlock. They are called from client components like normal async functions. |
+| **Server Actions** | `src/app/actions/pages.ts` | All writes go through these: upload, delete, change keypass, unlock. All but unlock, which is for visitors without an account, start with `requireUser()`. They are called from client components like normal async functions. |
 | **Client Components** | `src/components/*.tsx` | Interactive UI: forms, toasts, clipboard and dialogs, plus sorting and searching the list of pages (see [section 4.4](#44-browsing-the-dashboard-layout-sorting-and-search)). `src/components/ui/*` contains shadcn/Radix primitives styled with Tailwind v4. |
-| **Server libraries** | `src/lib/access.ts`, `auth.ts`, `markdown.ts`, `pages.ts`, `session.ts` | Business logic. All except `auth.ts` import `"server-only"`, so they can never be bundled for the browser. |
+| **Server libraries** | `src/lib/access.ts`, `auth.ts`, `auth-guard.ts`, `markdown.ts`, `pages.ts`, `session.ts` | Business logic. All except `auth.ts` import `"server-only"`, so they can never be bundled for the browser. |
 | **Browser-side libraries** | `src/lib/sort-pages.ts`, `search-pages.ts`, `phonetic.ts`, `use-sort-preference.ts`, `use-media-query.ts`, `auth-client.ts` | Code the client components use. The first three are plain functions that order and filter the list of pages. The two `use-*` files are React hooks. `auth-client.ts` calls the auth API. |
 | **Shared libraries** | `src/lib/page-types.ts`, `user.ts`, `utils.ts` | Types and small helpers that are safe on both sides. For example, the upload form and the Server Action use the same check for which files can be hosted. |
 | **Data layer** | `src/db/index.ts`, `src/db/schema.ts`, `drizzle.config.ts` | Drizzle ORM schema and a lazily created database client. |
@@ -276,11 +278,24 @@ sequenceDiagram
     BA->>DB: Create or check user, account, session
     BA-->>AS: Set-Cookie (session cookie)
     AS->>AS: router.push("/") + router.refresh()
-    Note over AS: Server Components now call<br/>getCurrentUser() → auth.api.getSession(headers)
+    Note over AS: Server Components now call<br/>requireUser() → getCurrentUser()<br/>→ auth.api.getSession(headers)
 ```
 
 - Email and password only, with an 8-character minimum password. `autoSignIn` signs users in right after sign-up.
 - `trustedOrigins` allows `BETTER_AUTH_URL` (or `https://$VERCEL_URL`), `http://localhost:3000`, and any localhost origin outside production.
+
+#### Auth checks (`src/lib/auth-guard.ts`)
+
+The rules for who may continue, and where everyone else is sent, are in one module. Each Server Component and Server Action that depends on who is signed in calls it first:
+
+| Function | Used by | What it does |
+|---|---|---|
+| `requireUser()` | `/`, `uploadPage`, `deletePage`, `updateKeypass` | Returns the signed-in user, or redirects to `/sign-in`. |
+| `requireSignedOut()` | `/sign-in`, `/sign-up` | Redirects to `/` when already signed in. |
+
+- Both call `getCurrentUser()` (`session.ts`), which only reads the session and decides nothing.
+- **New pages and actions for signed-in users must call `requireUser()` themselves.** Nothing runs it for them. `requireUser()` returns the user, whose ID the queries need.
+- `/p/[id]`, `/p/[id]/view` and `unlockPage` don't use it. They are for visitors without an account, and check the keypass or the access cookie instead (see [section 4.3](#43-opening-a-shared-page-keypass-gate)).
 
 ### 4.2 Uploading a page
 
@@ -433,5 +448,5 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 - **Email addresses aren't verified.** No verification email is sent and verification isn't required, so `user.email_verified` is always `false`. Anyone can sign up with an email address they don't own. See [section 3](#verification-short-lived-single-use-values-unused-today).
 - **There's no password reset.** No reset email is set up, so a user who forgets their password can't recover the account from the app. Turning on either feature requires an email-sending service and a `sendVerificationEmail` / `sendResetPassword` function in `src/lib/auth.ts`. Both would store their tokens in the `verification` table, which already exists.
 - **One secret for two jobs.** Rotating `BETTER_AUTH_SECRET` signs everyone out **and** invalidates every page access cookie.
-- **Auth checks live in each route.** There is no `middleware`/`proxy` file. Each Server Component and Server Action checks the session itself (`getCurrentUser` / `requireUser`).
+- **Auth checks are in one module that each route calls.** The rules are in `src/lib/auth-guard.ts`, and each Server Component and Server Action calls them where needed. There is deliberately no Next.js `proxy` (formerly `middleware`) file. It runs before routes rather than being called by them, it shouldn't query the database, and a change to its path matcher can silently stop covering a Server Action. Next.js recommends checking inside each action anyway. The cost is that a new page or action has to remember to call the check. See [section 4.1](#auth-checks-srclibauth-guardts).
 - **Ownership is checked twice on writes.** It is checked with `getOwnedPage` and again in the `WHERE` clause of the update or delete.

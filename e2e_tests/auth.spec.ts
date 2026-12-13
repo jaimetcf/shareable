@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { FORM_ERROR, newUser, signIn, signUp } from "./helpers";
+import { FORM_ERROR, hostPage, newUser, pageRow, signIn, signUp } from "./helpers";
 
 test.describe("signed-out visitors", () => {
   test("are sent from the dashboard to the sign-in page", async ({ page }) => {
@@ -108,6 +108,23 @@ test.describe("sign-in and sign-out", () => {
     await expect(page).toHaveURL("/");
     await page.goto("/sign-up");
     await expect(page).toHaveURL("/");
+  });
+
+  test("an open dashboard can't change anything once the session is gone", async ({
+    page,
+    context,
+  }) => {
+    const user = await signUp(page);
+    await hostPage(page, { fileName: "kept.html" });
+
+    // The dashboard is still on screen, but its session no longer exists.
+    await context.clearCookies();
+    await pageRow(page, "kept.html").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await expect(page).toHaveURL("/sign-in");
+
+    await signIn(page, user);
+    await expect(pageRow(page, "kept.html")).toBeVisible();
   });
 
   test("keeps the session in an httpOnly cookie", async ({ page, context }) => {

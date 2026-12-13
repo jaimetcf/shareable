@@ -12,6 +12,7 @@ import {
   keypassMatches,
   signPageAccess,
 } from "@/lib/access";
+import { requireUser } from "@/lib/auth-guard";
 import {
   getOwnedPage,
   getPageForAccess,
@@ -21,15 +22,8 @@ import {
   validateHtml,
   validateKeypass,
 } from "@/lib/pages";
-import { getCurrentUser } from "@/lib/session";
 
 export type ActionState = { error?: string; ok?: boolean };
-
-async function requireUser() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/sign-in");
-  return user;
-}
 
 export async function uploadPage(
   _previous: ActionState | undefined,

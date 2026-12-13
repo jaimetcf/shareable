@@ -1,9 +1,8 @@
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { AuthScreen } from "@/components/auth-screen";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCurrentUser } from "@/lib/session";
+import { requireSignedOut } from "@/lib/auth-guard";
 
 export const metadata = {
   title: "Create account",
@@ -24,7 +23,6 @@ export default function SignUpPage() {
 }
 
 async function SignUpContent() {
-  const user = await getCurrentUser();
-  if (user) redirect("/");
+  await requireSignedOut();
   return <AuthScreen mode="sign-up" />;
 }
