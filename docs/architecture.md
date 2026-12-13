@@ -44,6 +44,7 @@ flowchart TB
             Pages["pages.ts<br/>validation + page queries"]
             Markdown["markdown.ts<br/>renders .md as HTML"]
             Access["access.ts<br/>keypass compare,<br/>HMAC access tokens"]
+            Limit["unlock-limit.ts<br/>limits wrong keypasses"]
         end
 
         subgraph Data["Data layer (src/db)"]
@@ -83,6 +84,8 @@ flowchart TB
     Actions -- "requireUser" --> Guard
     Actions --> Pages
     Actions --> Access
+    Actions --> Limit
+    Limit --> Db
     Actions --> Db
 
     Guard --> Session
@@ -108,7 +111,7 @@ flowchart TB
 | **Route Handlers** | `src/app/api/auth/[...all]/route.ts`, `src/app/p/[id]/view/route.ts` | Plain HTTP endpoints. One forwards every auth request to better-auth. The other returns a stored page (HTML as-is, Markdown rendered) as a raw response once the access cookie checks out. |
 | **Server Actions** | `src/app/actions/pages.ts` | All writes go through these: upload, delete, change keypass, unlock. All but unlock, which is for visitors without an account, start with `requireUser()`. They are called from client components like normal async functions. |
 | **Client Components** | `src/components/*.tsx` | Interactive UI: forms, toasts, clipboard and dialogs, plus sorting and searching the list of pages (see [section 4.4](#44-browsing-the-dashboard-layout-sorting-and-search)). `src/components/ui/*` contains shadcn/Radix primitives styled with Tailwind v4. |
-| **Server libraries** | `src/lib/access.ts`, `auth.ts`, `auth-guard.ts`, `markdown.ts`, `pages.ts`, `session.ts` | Business logic. All except `auth.ts` import `"server-only"`, so they can never be bundled for the browser. |
+| **Server libraries** | `src/lib/access.ts`, `auth.ts`, `auth-guard.ts`, `markdown.ts`, `pages.ts`, `session.ts`, `unlock-limit.ts` | Business logic. All except `auth.ts` import `"server-only"`, so they can never be bundled for the browser. |
 | **Browser-side libraries** | `src/lib/sort-pages.ts`, `search-pages.ts`, `phonetic.ts`, `use-sort-preference.ts`, `use-media-query.ts`, `auth-client.ts` | Code the client components use. The first three are plain functions that order and filter the list of pages. The two `use-*` files are React hooks. `auth-client.ts` calls the auth API. |
 | **Shared libraries** | `src/lib/page-types.ts`, `user.ts`, `utils.ts` | Types and small helpers that are safe on both sides. For example, the upload form and the Server Action use the same check for which files can be hosted. |
 | **Data layer** | `src/db/index.ts`, `src/db/schema.ts`, `drizzle.config.ts` | Drizzle ORM schema and a lazily created database client. |
@@ -130,6 +133,7 @@ erDiagram
     user ||--o{ session : has
     user ||--o{ account : "signs in via (1 row per method; credential only today)"
     user ||--o{ page : owns
+    page ||--o{ unlock_limit : "counts unlock tries in"
 
     user {
         text id PK
@@ -170,12 +174,18 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    unlock_limit {
+        text page_id PK, FK
+        text scope PK "page, or one visitor's minute or day"
+        integer tries
+        timestamptz resets_at
+    }
 ```
 
-- `user`, `session`, `account` and `verification` are the tables better-auth needs (`authSchema`). `page` (`hostedPage` in code) is the app's own table.
-- Every foreign key to `user` uses `ON DELETE CASCADE`. Deleting a user removes their sessions, accounts and pages.
+- `user`, `session`, `account` and `verification` are the tables better-auth needs (`authSchema`). `page` (`hostedPage` in code) and `unlock_limit` (`unlockLimit`) are the app's own tables.
+- Every foreign key to `user` uses `ON DELETE CASCADE`. Deleting a user removes their sessions, accounts and pages. `unlock_limit` does the same for `page`: its rows go when the page is deleted.
 - See [User and account: one-to-many in the schema, one-to-one in practice](#user-and-account-one-to-many-in-the-schema-one-to-one-in-practice) for why `user` → `account` is drawn as one-to-many.
-- The schema is applied with `npm run db:push` (`drizzle-kit push`). The repo has no migration files.
+- The schema is applied with `npm run db:push` (`drizzle-kit push`). The repo has no migration files, so run it again after every schema change. In production, run it **before** deploying code that needs the change: without the `unlock_limit` table, for example, unlocking a page or changing a keypass fails with an error.
 
 ### User and account: one-to-many in the schema, one-to-one in practice
 
@@ -329,6 +339,7 @@ sequenceDiagram
     participant LP as /p/[id] (Server Component)
     participant KG as KeypassGate (client)
     participant UA as unlockPage (Server Action)
+    participant UL as lib/unlock-limit.ts
     participant AC as lib/access.ts
     participant VR as /p/[id]/view (Route Handler)
     participant DB as PostgreSQL
@@ -345,13 +356,20 @@ sequenceDiagram
     V->>KG: Enter keypass
     KG->>UA: FormData { pageId, keypass }
     UA->>DB: getPageForAccess(pageId)
-    UA->>AC: keypassMatches(stored, provided)
-    alt wrong keypass
-        UA->>UA: wait 400 ms
-        UA-->>KG: { error }
-    else match
-        UA->>AC: signPageAccess(id, keypass)
-        UA-->>V: Set-Cookie shareable_pass<br/>(httpOnly, path=/p/{id}, 12 h)<br/>+ redirect /p/{id}/view
+    UA->>UL: takeUnlockTry(id, visitor)
+    UL->>DB: Count the try in unlock_limit
+    alt too many wrong keypasses
+        UA-->>KG: { error: "Too many wrong keypasses…" }
+    else try accepted
+        UA->>AC: keypassMatches(stored, provided)
+        alt wrong keypass
+            UA->>UA: wait 400 ms
+            UA-->>KG: { error }
+        else match
+            UA->>UL: forgiveUnlockTries(id, visitor)
+            UA->>AC: signPageAccess(id, keypass)
+            UA-->>V: Set-Cookie shareable_pass<br/>(httpOnly, path=/p/{id}, 12 h)<br/>+ redirect /p/{id}/view
+        end
     end
 
     V->>VR: GET /p/{id}/view (with cookie)
@@ -359,6 +377,23 @@ sequenceDiagram
     VR->>AC: verifyPageAccess(id, cookie, keypass)
     VR-->>V: Stored HTML (or rendered Markdown) + sandbox CSP and no-store headers
 ```
+
+#### Limits on wrong keypasses (`src/lib/unlock-limit.ts`)
+
+`unlockPage` is the only place where a keypass can be tried. These limits keep it from being guessed by trying many:
+
+| Limit, for one page | Wrong keypasses | Counted for |
+|---|---|---|
+| Rate limit | 5 | One visitor, 1 minute |
+| Maximum per visitor | 20 | One visitor, 24 hours |
+| Maximum per page | 100 | Everyone together, 24 hours |
+
+- **The time starts at the first try.** When it's over, the count starts again. Refused tries aren't counted, so they don't extend the wait.
+- **The try is counted before the keypass is compared.** A refused visitor gets the same answer for a right and a wrong keypass. Each count is raised by one conditional SQL statement, so sending many tries at once doesn't get more of them through.
+- **A right keypass doesn't count.** It clears the visitor's own counts and gives the page back that one try.
+- **Setting a new keypass clears every count of the page.** This is how an owner reopens a page that reached its daily limit. Visitors who already unlocked the page aren't affected by the limits, because the access cookie is checked without them (but a new keypass ends their access, as always).
+- **The counts are in PostgreSQL**, because on Vercel the app runs as several short-lived instances that don't share memory. Old rows are deleted when a page gets its first try in a while.
+- **A visitor is an IP address**, or a /64 network for IPv6. It's the last address in `X-Forwarded-For`, the one added by the proxy in front of the app, and it's stored only as a hash keyed with `BETTER_AUTH_SECRET`. People behind one shared address count as one visitor. Without a proxy, visitors can make up their address, and only the limit per page holds. Behind several proxies, all visitors may count as one.
 
 ### 4.4 Browsing the dashboard: layout, sorting and search
 
@@ -427,7 +462,7 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 | Setting | Where | Purpose |
 |---|---|---|
 | `DATABASE_URL` / `POSTGRES_URL` | env | Postgres connection. Also chooses the Neon or `pg` driver. |
-| `BETTER_AUTH_SECRET` | env | Signs better-auth sessions **and** page access tokens. |
+| `BETTER_AUTH_SECRET` | env | Signs better-auth sessions **and** page access tokens. Also the key for hashing visitor addresses in `unlock_limit`. |
 | `BETTER_AUTH_URL` | env | Public base URL. Falls back to `https://$VERCEL_URL`, then `http://localhost:3000`. |
 | `cacheComponents`, `partialPrefetching` | `next.config.ts` | Next.js 16 rendering model. Static shells are prerendered and dynamic parts stream in through `<Suspense>`. |
 | `serverActions.bodySizeLimit: "2mb"` | `next.config.ts` | Allows uploads up to the 1.5 MB limit. |
@@ -443,10 +478,10 @@ The cookie `shareable_pass` holds a token made of three dot-separated parts:
 - **Uploaded files live in Postgres.** This keeps the setup simple (no object storage), at the cost of row size. The 1.5 MB limit keeps that manageable.
 - **The dashboard sorts and searches in the browser.** Results show without a server request and no extra queries are needed. The cost is that every page is loaded on each visit, because there's no pagination. That suits tens or hundreds of pages per user. With many more, sorting and search would have to move to the database. See [section 4.4](#44-browsing-the-dashboard-layout-sorting-and-search).
 - **The sound search uses the app's own English rules.** `phonetic.ts` is a short list of spelling rules, not a library, so there's no dependency to maintain. It treats all vowels as the same, so it sometimes finds words that sound different (`time` finds `team.html`), and it doesn't cover sounds specific to other languages.
-- **No rate limiting on unlock attempts.** The only throttle is the 400 ms delay on each wrong keypass, so brute-forcing short keypasses (4 characters minimum) is possible.
+- **Wrong keypasses are limited per visitor and per page.** The limit per page is what stops guessing from many addresses: at 100 a day, trying all 10,000 four-digit keypasses takes 100 days, and all 1.7 million of four lowercase letters and digits takes about 46 years. The cost is that someone with the share link and several addresses can use up those 100 tries on purpose and keep new visitors out for up to a day, until the owner sets a new keypass. The dashboard doesn't show the owner that this happened. A four-digit keypass can still be guessed by a patient attacker, so longer ones are better. See [section 4.3](#limits-on-wrong-keypasses-srclibunlock-limitts).
 - **The schema allows many accounts per user, but there's only one today.** The better-auth schema is kept as-is, so social sign-in providers can be added later without a migration. Only the email/password (`credential`) provider is turned on, so each user has one account. See [section 3](#user-and-account-one-to-many-in-the-schema-one-to-one-in-practice).
 - **Email addresses aren't verified.** No verification email is sent and verification isn't required, so `user.email_verified` is always `false`. Anyone can sign up with an email address they don't own. See [section 3](#verification-short-lived-single-use-values-unused-today).
 - **There's no password reset.** No reset email is set up, so a user who forgets their password can't recover the account from the app. Turning on either feature requires an email-sending service and a `sendVerificationEmail` / `sendResetPassword` function in `src/lib/auth.ts`. Both would store their tokens in the `verification` table, which already exists.
-- **One secret for two jobs.** Rotating `BETTER_AUTH_SECRET` signs everyone out **and** invalidates every page access cookie.
+- **One secret for several jobs.** Rotating `BETTER_AUTH_SECRET` signs everyone out **and** invalidates every page access cookie. It also restarts the per-visitor unlock counts, but not the ones per page.
 - **Auth checks are in one module that each route calls.** The rules are in `src/lib/auth-guard.ts`, and each Server Component and Server Action calls them where needed. There is deliberately no Next.js `proxy` (formerly `middleware`) file. It runs before routes rather than being called by them, it shouldn't query the database, and a change to its path matcher can silently stop covering a Server Action. Next.js recommends checking inside each action anyway. The cost is that a new page or action has to remember to call the check. See [section 4.1](#auth-checks-srclibauth-guardts).
 - **Ownership is checked twice on writes.** It is checked with `getOwnedPage` and again in the `WHERE` clause of the update or delete.

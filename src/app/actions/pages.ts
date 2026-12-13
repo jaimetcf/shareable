@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -22,6 +22,13 @@ import {
   validateHtml,
   validateKeypass,
 } from "@/lib/pages";
+import {
+  forgiveUnlockTries,
+  resetUnlockTries,
+  takeUnlockTry,
+  tooManyTriesMessage,
+  visitorKey,
+} from "@/lib/unlock-limit";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -89,6 +96,7 @@ export async function updateKeypass(
     .update(hostedPage)
     .set({ keypass: nextKeypass, updatedAt: new Date() })
     .where(and(eq(hostedPage.id, pageId), eq(hostedPage.userId, user.id)));
+  await resetUnlockTries(pageId);
 
   revalidatePath("/");
   return { ok: true };
@@ -106,10 +114,18 @@ export async function unlockPage(
   }
 
   const page = await getPageForAccess(pageId);
+  const visitor = visitorKey(await headers());
+  if (page) {
+    // Before the keypass is checked, so a refused try never learns whether it
+    // was right.
+    const refusedUntil = await takeUnlockTry(page.id, visitor);
+    if (refusedUntil) return { error: tooManyTriesMessage(refusedUntil) };
+  }
   if (!page || !keypassMatches(page.keypass, keypass)) {
     await new Promise((resolve) => setTimeout(resolve, 400));
     return { error: "That keypass does not match this page." };
   }
+  await forgiveUnlockTries(page.id, visitor);
 
   const jar = await cookies();
   jar.set(PAGE_ACCESS_COOKIE, signPageAccess(page.id, page.keypass), {

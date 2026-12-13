@@ -2,13 +2,13 @@
 
 This document lists every unit test in the project: what area it belongs to, which file it is in, and what it checks. It also explains how to run the tests.
 
-The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **392 tests in 12 files**.
+The tests follow the order in [unit_test_recommendations.md](./unit_test_recommendations.md), "What to test first (best value for effort)". There are **425 tests in 13 files**.
 
 | # | Area | Test file | Tests |
 |---|---|---|---|
 | 1 | [Page access tokens](#1-page-access-tokens) | `src/lib/access.test.ts` | 38 |
 | 2 | [Page validators and database queries](#2-page-validators-and-database-queries) | `src/lib/pages.test.ts` | 77 |
-| 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 39 |
+| 3 | [Server actions](#3-server-actions) | `src/app/actions/pages.test.ts` | 45 |
 | 4 | [View Route Handler](#4-view-route-handler) | `src/app/p/[id]/view/route.test.ts` | 14 |
 | 5 | [Client components](#5-client-components) | `src/components/keypass-gate.test.tsx` | 8 |
 | | | `src/components/auth-screen.test.tsx` | 12 |
@@ -18,6 +18,7 @@ The tests follow the order in [unit_test_recommendations.md](./unit_test_recomme
 | 8 | [Searching pages](#8-searching-pages) | `src/lib/search-pages.test.ts` | 47 |
 | | | `src/lib/phonetic.test.ts` | 32 |
 | 9 | [Auth checks](#9-auth-checks) | `src/lib/auth-guard.test.ts` | 7 |
+| 10 | [Unlock limits](#10-unlock-limits) | `src/lib/unlock-limit.test.ts` | 27 |
 
 Each test file sits next to the file it tests. For example, `src/lib/access.test.ts` tests `src/lib/access.ts`.
 
@@ -28,7 +29,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -64,7 +65,7 @@ Run these commands from the project root.
 
 | Command | What it runs |
 |---|---|
-| `npx vitest run --project server` | Areas 1 to 4 and 6 to 9 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering, sorting, searching, auth checks) |
+| `npx vitest run --project server` | Areas 1 to 4 and 6 to 10 (access tokens, validators and queries, server actions, Route Handler, Markdown rendering, sorting, searching, auth checks, unlock limits) |
 | `npx vitest run --project components` | Area 5 (client components) |
 
 ### One test file
@@ -83,6 +84,7 @@ Run these commands from the project root.
 | 8. Searching pages | `npx vitest run src/lib/search-pages.test.ts` |
 | 8. Comparing words by sound | `npx vitest run src/lib/phonetic.test.ts` |
 | 9. Auth checks | `npx vitest run src/lib/auth-guard.test.ts` |
+| 10. Unlock limits | `npx vitest run src/lib/unlock-limit.test.ts` |
 
 Keep the quotes around the Route Handler path: some shells treat `[id]` as a pattern.
 
@@ -333,7 +335,7 @@ Page IDs come from the URL, so anything that isn't a UUID is turned away before 
 
 **File:** `src/app/actions/pages.test.ts`
 **Tests:** `src/app/actions/pages.ts`, the server functions the forms call: upload, delete, change keypass, and unlock.
-**Setup:** the in-memory PGlite database with users `alice` and `bob`. Alice is signed in unless a test says otherwise. `getCurrentUser`, `cookies()`, `redirect()` and `revalidatePath()` are replaced with test versions. The auth check itself (`requireUser`) is the real one.
+**Setup:** the in-memory PGlite database with users `alice` and `bob`. Alice is signed in unless a test says otherwise. `getCurrentUser`, `cookies()`, `headers()`, `redirect()` and `revalidatePath()` are replaced with test versions. The auth check itself (`requireUser`) is the real one.
 
 ### `uploadPage`: hosts a new page
 
@@ -394,6 +396,12 @@ Every rejected upload also checks that nothing was saved and the dashboard wasn'
 | gives the same answer for a missing page as for a wrong keypass | An unknown page gets the same message and delay as a wrong keypass, so visitors can't tell which pages exist. |
 | rejects an id that is not a UUID | A malformed ID gives "That page was not found." with no cookie. |
 | rejects a missing id | A form without a page ID gives "That page was not found." with no cookie. |
+| after too many wrong keypasses: refuses even the right keypass, without setting a cookie ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | After 5 wrong keypasses, every try gives "Too many wrong keypasses for this page. Try again in 1 minute." |
+| after too many wrong keypasses: still lets other visitors in, and the same visitor into other pages ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | Another IP address can unlock the page, and the refused visitor can unlock a different page. |
+| after too many wrong keypasses: accepts tries again once the owner sets a new keypass ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | The new keypass works at once. |
+| after too many wrong keypasses: stays in force when the keypass change is rejected ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | A keypass that is too short, or a change by another user, doesn't clear the limit. |
+| after too many wrong keypasses: doesn't stop the owner from deleting the page ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | The page and its counts are removed. |
+| doesn't count right keypasses, and they clear the visitor's wrong ones ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | Three rounds of 4 wrong keypasses and the right one are never refused. |
 | issues a cookie that stops working once the owner changes the keypass | A visitor's cookie stops working when the owner changes the keypass. |
 
 The 400 ms delay is skipped in the tests so they stay fast. The tests still check that the delay is requested.
@@ -783,6 +791,53 @@ Also in `src/lib/search-pages.test.ts`. `findMatches` gives the parts of a file 
 | `requireSignedOut`: lets signed-out visitors through | Nothing happens, so the sign-in or sign-up page is shown. |
 | `requireSignedOut`: redirects signed-in users to the dashboard | Goes to `/`. |
 | when the session can't be read: (guard) fails instead of letting anyone through (2 tests) | If reading the session fails, such as when the database is down, both checks fail with that error. |
+
+---
+
+## 10. Unlock limits
+
+![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) (every test in this section)
+
+**File:** `src/lib/unlock-limit.test.ts`
+**Tests:** `src/lib/unlock-limit.ts`, which limits how many wrong keypasses can be tried on a page.
+**Setup:** the in-memory PGlite database, with one user and one page. The tests set the date themselves, so no test waits.
+
+### `takeUnlockTry`: counts a try, or refuses it
+
+| Test | What it checks |
+|---|---|
+| uses the documented limits | 5 a minute and 20 a day per visitor, 100 a day per page. |
+| accepts 5 tries a minute from one visitor, then refuses until the minute is over | Refused 1 ms before the minute is over, accepted when it is. |
+| accepts 20 tries a day from one visitor, then refuses until the day is over | The same for the day, even with the tries spread over several minutes. |
+| accepts 100 tries a day on one page, however many visitors they come from | After 100 visitors with one try each, a new visitor is refused until the day is over. |
+| counts each visitor and each page separately | One visitor's tries don't affect another visitor or another page. |
+| doesn't count or store refused tries, so they neither extend the wait nor use up the page | 10 refused tries change nothing in the database. |
+| stores nothing for new visitors while the page is refusing everyone | Changing address doesn't fill the table. |
+| lets no more than the limit through when tries arrive at the same moment | Of 30 tries sent together, exactly 5 are accepted. PGlite runs one query at a time, so this checks interleaved calls, not truly parallel ones. |
+| removes counts that are over, for every page | Old rows are deleted when a page gets its first try in a while. |
+
+### Clearing the counts
+
+| Test | What it checks |
+|---|---|
+| `forgiveUnlockTries`: clears the visitor's tries and gives the page back only the right one | After a right keypass, the visitor starts afresh. The visitor's earlier wrong tries still count for the page. |
+| `resetUnlockTries`: clears every count of that page and no other | Used when the owner sets a new keypass. |
+
+### `visitorKey`: tells visitors apart
+
+| Test | What it checks |
+|---|---|
+| is the same for the same address and different for others, without containing it | The IP address itself isn't stored. |
+| depends on the secret, so addresses can't be looked up from the database | Another `BETTER_AUTH_SECRET` gives another key. |
+| uses the last address, which the visitor can't make up | Addresses a visitor adds to `X-Forwarded-For` are ignored. |
+| treats (two addresses) as one visitor (4 tests) | Addresses in one IPv6 /64 network, spellings of one IPv6 address, an IPv4 address written as IPv6, and missing or invalid addresses. |
+| tells IPv6 /64 networks apart | Different networks are different visitors. |
+
+### `tooManyTriesMessage`: what a refused visitor is told
+
+| Test | What it checks |
+|---|---|
+| rounds a wait of (time) up to (text) (8 tests) | From "1 minute" to "24 hours", always rounded up, with the right singular and plural. |
 
 ## Not covered by unit tests
 

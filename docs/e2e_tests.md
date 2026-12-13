@@ -6,13 +6,13 @@ The end-to-end tests run the real app in a real browser (Chromium) against the r
 - the full journey: sign up → upload → unlock → view, with real cookies
 - the browser actually enforcing the sandbox on hosted pages
 
-They use [Playwright](https://playwright.dev/). There are **86 tests in 6 files**.
+They use [Playwright](https://playwright.dev/). There are **88 tests in 6 files**.
 
 | Area | Test file | Tests |
 |---|---|---|
 | [Accounts: sign-up, sign-in, sign-out](#accounts-sign-up-sign-in-sign-out) | `e2e_tests/auth.spec.ts` | 13 |
 | [Dashboard: hosting and managing pages](#dashboard-hosting-and-managing-pages) | `e2e_tests/dashboard.spec.ts` | 48 |
-| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 18 |
+| [Sharing: the keypass screen and viewing](#sharing-the-keypass-screen-and-viewing) | `e2e_tests/sharing.spec.ts` | 20 |
 | [Sandbox: what a hosted page can't do](#sandbox-what-a-hosted-page-cant-do) | `e2e_tests/sandbox.spec.ts` | 1 |
 | [Markdown: viewing hosted .md files](#markdown-viewing-hosted-md-files) | `e2e_tests/markdown.spec.ts` | 3 |
 | [Scrollbar: the slim scrollbar](#scrollbar-the-slim-scrollbar) | `e2e_tests/scrollbar.spec.ts` | 3 |
@@ -24,7 +24,7 @@ A test that was added or changed on a feature branch has a badge with the branch
 | Badge | Used for |
 |---|---|
 | ![fix/error-msg-removal](./badges/fix_error-msg-removal.svg) | Red: fixes (branches that start with `fix/`) |
-| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) | Green: all other changes |
+| ![add/host-markdown-files](./badges/add_host-markdown-files.svg) ![add/fixed-upload-card](./badges/add_fixed-upload-card.svg) ![add/sort-page-cards](./badges/add_sort-page-cards.svg) ![add/search-page-cards](./badges/add_search-page-cards.svg) ![refactor/auth-checks](./badges/refactor_auth-checks.svg) ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg) | Green: all other changes |
 
 A badge on a heading or at the top of a section means every test there was added on that branch. Tests without a badge are older than this convention.
 
@@ -274,6 +274,15 @@ With at least one page, a "Search file names" field appears above the page cards
 | sends a visitor without access back to the keypass screen | Opening `/p/<id>/view` directly, without unlocking, goes to the keypass screen. |
 | access to one page does not open another | Unlocking one page doesn't open another page from the same owner. |
 | the owner also needs the keypass | Being signed in as the owner doesn't skip the keypass screen. |
+
+### Too many wrong keypasses ![add/keypass-unlock-rate-limit](./badges/add_keypass-unlock-rate-limit.svg)
+
+Each visitor may try 5 wrong keypasses a minute and 20 a day on a page, and everyone together 100 a day. In these tests each visitor has an IP address of their own. The limits that need a day to pass are covered by the unit tests.
+
+| Test | What it checks |
+|---|---|
+| after 5 wrong keypasses, refuses the right one too, but only for that visitor | The 6th try shows "Too many wrong keypasses for this page. Try again in 1 minute." even with the right keypass, and sets no access cookie. Clearing cookies and reloading doesn't help. A visitor with another address can still unlock the page. |
+| a page at its daily limit refuses everyone until the owner sets a new keypass | The test sets the page's count to 100 in the E2E database. A new visitor with the right keypass is told to try again in 24 hours. A visitor who had already unlocked the page still sees it. After the owner sets a new keypass, it works at once. |
 
 ### Owner changes
 

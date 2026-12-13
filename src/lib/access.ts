@@ -5,7 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 export const PAGE_ACCESS_COOKIE = "shareable_pass";
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
-function secret() {
+export function secret() {
   const value = process.env.BETTER_AUTH_SECRET;
   if (!value) throw new Error("BETTER_AUTH_SECRET is not set.");
   return value;

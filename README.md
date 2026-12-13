@@ -20,6 +20,8 @@ npm run db:push
 npm run dev
 ```
 
+Run `npm run db:push` again whenever `src/db/schema.ts` changes, for example after pulling new code. In production, do it before the new code is deployed.
+
 ## Tests
 
 The project has unit tests and end-to-end tests. See these documents for what each test checks and how to run the tests:

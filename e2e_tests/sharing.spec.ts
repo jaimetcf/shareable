@@ -1,6 +1,8 @@
 import type { Browser, Page } from "@playwright/test";
+import { Client } from "pg";
 
-import { expect, test } from "./fixtures";
+import { E2E_DATABASE_URL } from "./e2e-database";
+import { expect, test, uniqueClientIp } from "./fixtures";
 
 import { FORM_ERROR, hostPage, pageRow, signUp, unlock, type HostedPage } from "./helpers";
 
@@ -185,6 +187,93 @@ test.describe("unlocking and viewing (/p/[id]/view)", () => {
   test("the owner also needs the keypass", async () => {
     await owner.goto(hosted.shareUrl);
     await expect(owner.getByRole("dialog", { name: "This page is locked" })).toBeVisible();
+  });
+});
+
+test.describe("too many wrong keypasses", () => {
+  /** A visitor with an IP address of their own, unlike visitor(). */
+  async function visitorElsewhere(browser: Browser) {
+    const context = await browser.newContext({
+      extraHTTPHeaders: { "x-forwarded-for": uniqueClientIp() },
+    });
+    return { context, page: await context.newPage() };
+  }
+
+  async function setNewKeypass(keypass: string) {
+    const row = pageRow(owner, "report.html");
+    await row.getByLabel("New keypass for report.html").fill(keypass);
+    await row.getByRole("button", { name: "Set keypass" }).click();
+    await expect(owner.getByText("Keypass updated.")).toBeVisible();
+  }
+
+  test("after 5 wrong keypasses, refuses the right one too, but only for that visitor", async ({
+    browser,
+  }) => {
+    const { context, page } = await visitorElsewhere(browser);
+    await page.goto(hosted.shareUrl);
+    for (let i = 1; i <= 5; i += 1) {
+      await unlock(page, `wrong keypass ${i}`);
+      await expect(page.locator(FORM_ERROR)).toHaveText("That keypass does not match this page.");
+    }
+
+    await unlock(page, "open sesame");
+    await expect(page.locator(FORM_ERROR)).toHaveText(
+      "Too many wrong keypasses for this page. Try again in 1 minute.",
+    );
+    await expect(page).toHaveURL(hosted.shareUrl);
+    expect((await context.cookies()).map((c) => c.name)).not.toContain("shareable_pass");
+
+    // Clearing cookies or opening a new window doesn't help.
+    await context.clearCookies();
+    await page.reload();
+    await unlock(page, "open sesame");
+    await expect(page.locator(FORM_ERROR)).toContainText("Too many wrong keypasses");
+
+    const other = await visitorElsewhere(browser);
+    await other.page.goto(hosted.shareUrl);
+    await unlock(other.page, "open sesame");
+    await expect(other.page).toHaveURL(`${hosted.shareUrl}/view`);
+
+    await context.close();
+    await other.context.close();
+  });
+
+  test("a page at its daily limit refuses everyone until the owner sets a new keypass", async ({
+    browser,
+  }) => {
+    // This visitor got in before the limit was reached.
+    const early = await visitorElsewhere(browser);
+    await early.page.goto(hosted.shareUrl);
+    await unlock(early.page, "open sesame");
+    await early.page.waitForURL("**/view");
+
+    // Stands in for 100 wrong keypasses from many addresses.
+    const db = new Client({ connectionString: E2E_DATABASE_URL });
+    await db.connect();
+    const result = await db.query(
+      `UPDATE unlock_limit SET tries = 100 WHERE page_id = $1 AND scope = 'page'`,
+      [hosted.id],
+    );
+    await db.end();
+    expect(result.rowCount).toBe(1);
+
+    const { context, page } = await visitorElsewhere(browser);
+    await page.goto(hosted.shareUrl);
+    await unlock(page, "open sesame");
+    await expect(page.locator(FORM_ERROR)).toHaveText(
+      "Too many wrong keypasses for this page. Try again in 24 hours.",
+    );
+
+    // Access that was already given keeps working.
+    await early.page.reload();
+    await expect(early.page.getByRole("heading", { name: "Quarterly report" })).toBeVisible();
+
+    await setNewKeypass("brand new pass");
+    await unlock(page, "brand new pass");
+    await expect(page).toHaveURL(`${hosted.shareUrl}/view`);
+
+    await context.close();
+    await early.context.close();
   });
 });
 

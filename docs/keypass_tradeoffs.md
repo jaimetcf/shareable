@@ -30,7 +30,7 @@ This also stops the dashboard from sending every keypass to the browser on each 
 ## Things to get right if hashing is implemented
 
 1. **Use a slow, salted hash.** Keypasses can be as short as 4 characters, so plain SHA-256 can be cracked very quickly if the database leaks. Use `scrypt` (built into `node:crypto`, so no new dependency), Argon2 or bcrypt. better-auth may also export the password-hashing helpers it uses for `account.password`. Check the installed version before relying on that.
-2. **The slower hash only affects unlocking.** Opening `/p/[id]/view` checks only the cookie, not the keypass. The extra time on unlock (tens of milliseconds for `scrypt`) also slows down guessing, which helps against the missing rate limit noted in section 8 of `architecture.md`.
+2. **The slower hash only affects unlocking.** Opening `/p/[id]/view` checks only the cookie, not the keypass. The extra time on unlock (tens of milliseconds for `scrypt`) also slows down guessing, on top of the limits on wrong keypasses described in section 4.3 of `architecture.md`.
 3. **Existing data needs a one-time conversion.** Rows already in the database hold plain-text keypasses. Either convert them with a script, or store hashes with a prefix (like `scrypt$…`) so the code can tell the two formats apart during a transition. Existing unlock cookies would stop working once the cookie format changes, so visitors would need to enter the keypass again.
 
 ## Related issue: the unlock cookie exposes a weak keypass hash

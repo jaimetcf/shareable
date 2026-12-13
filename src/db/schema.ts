@@ -2,7 +2,9 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -97,6 +99,24 @@ export const hostedPage = pgTable(
   (table) => [index("page_user_id_idx").on(table.userId)],
 );
 
+// Counts recent tries to unlock a page (see src/lib/unlock-limit.ts).
+export const unlockLimit = pgTable(
+  "unlock_limit",
+  {
+    pageId: text("page_id")
+      .notNull()
+      .references(() => hostedPage.id, { onDelete: "cascade" }),
+    // What is counted: "page" for everyone, or one visitor's minute or day.
+    scope: text("scope").notNull(),
+    tries: integer("tries").notNull(),
+    resetsAt: timestamp("resets_at", { mode: "date", withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.pageId, table.scope] }),
+    index("unlock_limit_resets_at_idx").on(table.resetsAt),
+  ],
+);
+
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
@@ -132,6 +152,7 @@ export const schema = {
   account,
   verification,
   hostedPage,
+  unlockLimit,
   userRelations,
   sessionRelations,
   accountRelations,

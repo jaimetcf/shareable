@@ -12,11 +12,15 @@ import {
 const state = vi.hoisted(() => ({
   testDb: null as TestDb | null,
   jar: null as CookieJar | null,
+  ip: "203.0.113.1",
 }));
 
 vi.mock("@/db", () => ({ getDb: () => state.testDb!.db }));
 vi.mock("@/lib/session", () => ({ getCurrentUser: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: vi.fn(async () => state.jar) }));
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => state.jar),
+  headers: vi.fn(async () => new Headers({ "x-forwarded-for": state.ip })),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", async () =>
   (await import("@/test/next-mocks")).navigationMock(),
@@ -68,6 +72,7 @@ afterAll(async () => {
 beforeEach(async () => {
   vi.stubEnv("BETTER_AUTH_SECRET", "test-secret");
   state.jar = createCookieJar();
+  state.ip = "203.0.113.1";
   vi.mocked(revalidatePath).mockClear();
   await state.testDb!.reset();
   await insertUser(state.testDb!.db, ALICE);
@@ -440,6 +445,67 @@ describe("unlockPage", () => {
       error: "That page was not found.",
     });
     expect(state.jar!.set).not.toHaveBeenCalled();
+  });
+
+  describe("after too many wrong keypasses", () => {
+    const REFUSED = { error: "Too many wrong keypasses for this page. Try again in 1 minute." };
+    const WRONG = { error: "That keypass does not match this page." };
+    let pageId: string;
+    const tryKeypass = (keypass: string) => unlockPage(undefined, form({ pageId, keypass }));
+
+    beforeEach(async () => {
+      skipFailureDelay();
+      pageId = (await insertPage(state.testDb!.db, { userId: "alice" })).id;
+      for (let i = 0; i < 5; i += 1) expect(await tryKeypass(`wrong ${i}`)).toEqual(WRONG);
+    });
+
+    it("refuses even the right keypass, without setting a cookie", async () => {
+      expect(await tryKeypass("open sesame")).toEqual(REFUSED);
+      expect(await tryKeypass("wrong")).toEqual(REFUSED);
+      expect(state.jar!.set).not.toHaveBeenCalled();
+    });
+
+    it("still lets other visitors in, and the same visitor into other pages", async () => {
+      const other = await insertPage(state.testDb!.db, { userId: "alice" });
+      await expect(
+        unlockPage(undefined, form({ pageId: other.id, keypass: "open sesame" })),
+      ).rejects.toThrow(RedirectError);
+
+      state.ip = "203.0.113.2";
+      await expect(tryKeypass("open sesame")).rejects.toThrow(RedirectError);
+    });
+
+    it("accepts tries again once the owner sets a new keypass", async () => {
+      expect(await updateKeypass(pageId, "brand new")).toEqual({ ok: true });
+      await expect(tryKeypass("brand new")).rejects.toThrow(RedirectError);
+    });
+
+    it("stays in force when the keypass change is rejected", async () => {
+      await updateKeypass(pageId, "abc");
+      signInAs(BOB);
+      await updateKeypass(pageId, "hijacked");
+      expect(await tryKeypass("open sesame")).toEqual(REFUSED);
+    });
+
+    it("doesn't stop the owner from deleting the page", async () => {
+      expect(await deletePage(pageId)).toEqual({ ok: true });
+      expect(await findPage(pageId)).toBeUndefined();
+    });
+  });
+
+  it("doesn't count right keypasses, and they clear the visitor's wrong ones", async () => {
+    skipFailureDelay();
+    const { id: pageId } = await insertPage(state.testDb!.db, { userId: "alice" });
+    for (let round = 0; round < 3; round += 1) {
+      for (let i = 0; i < 4; i += 1) {
+        expect(await unlockPage(undefined, form({ pageId, keypass: "wrong" }))).toEqual({
+          error: "That keypass does not match this page.",
+        });
+      }
+      await expect(
+        unlockPage(undefined, form({ pageId, keypass: "open sesame" })),
+      ).rejects.toThrow(RedirectError);
+    }
   });
 
   it("issues a cookie that stops working once the owner changes the keypass", async () => {
